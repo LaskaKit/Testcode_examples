@@ -1,8 +1,8 @@
-/* Display test for Good Display GDEY116F51
+/* Display test for Good Display GDEY116F51/GDEY116F91
  * example from GxEPD2 library is used
  * 
  * Board:   LaskaKit ESPink ESP32 e-Paper   https://www.laskakit.cz/laskakit-espink-esp32-e-paper-pcb-antenna/
- * Display: Good Display GDEY116F51         https://www.laskakit.cz/good-display-gdey116f51-11-6--960x640-epaper-displej-4-barvy/    
+ * Display: Good Display GDEY116F91         https://www.laskakit.cz/good-display-gdey116f51-11-6--960x640-epaper-displej-4-barvy/    
  * 
  * Email:podpora@laskakit.cz
  * Web:laskakit.cz
