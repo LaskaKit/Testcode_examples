@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ZH-SOIL7 Soil Monitor
+Comment=Read the ZH-SOIL7 soil sensor over a USB to RS485 adapter
+Exec=soil-monitor
+Icon=soil-monitor
+Categories=Utility;Science;Electronics;
+Terminal=false
