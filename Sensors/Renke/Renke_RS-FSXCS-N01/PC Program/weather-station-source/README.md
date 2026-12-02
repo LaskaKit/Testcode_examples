@@ -1,0 +1,164 @@
+# RS-FSXCS-N01 Weather Station Tool
+
+![LaskaKit](packaging/laskakit-logo.png)
+
+Designed by **LaskaKit s.r.o.** ([www.laskakit.cz](https://www.laskakit.cz))
+
+A small desktop app that reads and configures the **Renke RS-FSXCS-N01** ultrasonic integrated weather station (wind speed and direction, temperature, humidity, pressure, and depending on the model noise, PM2.5/PM10 or CO2, light, rainfall, solar radiation and compass) over a **USB to RS485 adapter** such as the common CH340-based dongles. It is an open replacement for the vendor's Windows-only "485 Parameter Configuration Tool". It runs on Linux, Windows and macOS and is distributed as a single portable executable, so nothing needs to be installed.
+
+## Features
+
+- Automatic detection of USB to RS485 adapters (CH340, CP2102, FTDI, Prolific)
+- **Find sensor**: tries every baud rate (1200 to 115200) and addresses 1, 0xFF and broadcast, like the vendor tool's "test baud rate" button
+- Single reads or continuous polling at a chosen interval
+- Change the Modbus **address** and **baud rate**
+- Calibration: wind direction 180° rotation, wind speed zeroing, rainfall reset, optical rain sensor sensitivity
+- CSV logging with timestamps
+- Optional raw Modbus frame view for troubleshooting wiring
+- Clean handling of an adapter being unplugged
+
+## Downloads
+
+| Platform | File |
+| --- | --- |
+| Linux (x86_64) | `RS-FSXCS-N01_Weather_Station-<version>-x86_64.AppImage` |
+| Windows (x64) | `RS-FSXCS-N01_Weather_Station-<version>-windows-x64.exe` |
+| macOS | `RS-FSXCS-N01_Weather_Station-<version>-macos-<arch>.zip` |
+
+### Linux
+
+```bash
+chmod +x RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
+./RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
+```
+
+Your user needs access to serial ports. On Fedora-based distributions (including Ultramarine) and most others:
+
+```bash
+sudo usermod -aG dialout $USER
+```
+
+Then log out and back in. If the adapter appears for a second and then disappears, the `brltty` braille service may be claiming it; `sudo dnf remove brltty` (or the equivalent for your distribution) fixes that if you do not use a braille display.
+
+If the AppImage refuses to start with a FUSE error, either install FUSE 2 (`sudo dnf install fuse fuse-libs`) or run it with `--appimage-extract-and-run`.
+
+### Windows
+
+Run the `.exe` directly. Windows usually installs the CH340 driver automatically through Windows Update; if the adapter does not show up as a COM port in Device Manager, install the CH340 driver from the WCH website. SmartScreen may warn about an unsigned app: choose "More info" and then "Run anyway".
+
+### macOS
+
+Unzip and move the app to Applications. macOS 11 and newer include a CH340 driver; the adapter shows up as `cu.wchusbserial...` or `cu.usbserial...`. Because the app is not signed, the first launch needs right-click, then "Open", or:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/RS-FSXCS-N01 Weather Station Tool.app"
+```
+
+## Wiring
+
+| Sensor wire | Connect to |
+| --- | --- |
+| Brown | Supply + (10 to 30 V DC) |
+| Black | Supply - **and** adapter GND |
+| Yellow (or green) | Adapter A (sometimes labeled D+ or 485+) |
+| Blue | Adapter B (sometimes labeled D- or 485-) |
+
+The USB adapter does not power the sensor. If nothing answers, swapping A and B is the most common fix, because manufacturers label them inconsistently.
+
+Factory settings: Modbus-RTU, **4800 baud**, 8N1, address **1**.
+
+## Using the app
+
+1. Plug in the adapter, pick its port (it is usually selected automatically) and press **Connect**.
+2. Press **Find sensor** if you are unsure of the baud rate or address. Connect only one sensor while searching.
+3. On the **Measurements** tab press **Read once** or **Start polling**. Use **Log to CSV...** to record readings to a file.
+4. On the **Settings and calibration** tab you can change the address and baud rate and run the calibrations.
+
+Tick **Show raw Modbus frames** to see every request and reply in hex, which helps diagnose wiring or address problems.
+
+Models without some of the sensors return fixed values for them (for example noise 30 dB, or 0). The PM2.5 and PM10 registers carry CO2 in ppm on the CO2 variants.
+
+## Registers
+
+From the Renke RS-FSXCS-N01-* user manual V1.8. Holding registers, function 0x03 (0x04 also works for 500 to 515), write with function 0x06.
+
+| Register | Content | Scale |
+| --- | --- | --- |
+| 500 (0x01F4) | Wind speed | m/s × 10 |
+| 501 | Wind force | Beaufort level |
+| 502 | Wind direction, 8 levels | 0 = N, 2 = E ... |
+| 503 | Wind direction | degrees, 0 = N, clockwise |
+| 504 | Humidity | %RH × 10 |
+| 505 | Temperature | °C × 10, signed |
+| 506 | Noise | dB × 10 |
+| 507 | PM2.5 (or CO2) | µg/m³ (ppm) |
+| 508 | PM10 (or CO2) | µg/m³ (ppm) |
+| 509 | Air pressure | kPa × 10 |
+| 510, 511 | Illuminance, high and low word | lux |
+| 512 | Illuminance | hundreds of lux |
+| 513 | Rainfall | mm × 10 |
+| 514 | Electronic compass angle | degrees × 100 |
+| 515 | Total solar radiation | W/m² |
+| 0x6000 | Wind direction offset | 0 = normal, 1 = rotated by 180° |
+| 0x6001 | Wind speed zeroing | write 0xAA, wait 10 s |
+| 0x6002 | Rainfall reset | write 0x5A |
+| 0x6003 | Optical rain sensitivity | default 0x11, lower = more sensitive |
+| 0x07D0 | Device address | 1 to 254 |
+| 0x07D1 | Baud rate code | 0 = 2400, 1 = 4800, 2 = 9600, 3 = 19200, 4 = 38400, 5 = 57600, 6 = 115200, 7 = 1200 |
+
+The address and baud rate registers (0x07D0, 0x07D1) are Renke's common settings registers. They are not listed in the V1.8 manual, so the app reads them first and only enables **Write baud rate** when the code the sensor reports matches the baud rate it is actually talking at.
+
+## Running from source
+
+Requires Python 3.9 or newer.
+
+```bash
+pip install -r requirements.txt
+python3 src/weather_station.py
+```
+
+On Fedora-based systems you can use the distribution package instead: `sudo dnf install python3-pyside6`.
+
+## Building the executables
+
+PyInstaller cannot cross-compile, so each executable has to be built on its own operating system.
+
+**Linux AppImage** (needs `python3`, `curl` and internet access on first run):
+
+```bash
+./packaging/build_appimage.sh
+```
+
+For X11 support to be self-contained, have `libxcb-cursor` installed on the build machine (Fedora: `xcb-util-cursor`, Debian/Ubuntu: `libxcb-cursor0`); the script bundles it.
+
+**Windows and macOS:**
+
+```bash
+pip install -r requirements.txt pyinstaller pillow
+python packaging/build.py
+```
+
+Results land in `dist/`.
+
+**All three at once:** push the project to GitHub. The workflow in `.github/workflows/build.yml` builds every platform on each push and attaches the executables to a release when you push a tag such as `v1.0.0`.
+
+## Project layout
+
+```
+src/weather_station.py          the application
+packaging/build_appimage.sh     Linux AppImage build
+packaging/build.py              Windows / macOS build
+packaging/weather-station.*     app icon (SVG source, PNG) and desktop entry
+packaging/laskakit-*.png        LaskaKit logo (About dialog) and heart (icon badge)
+.github/workflows/build.yml     CI builds for all platforms
+```
+
+## License
+
+Copyright (C) 2026 LaskaKit s.r.o.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE) for the full text.
+
+The LaskaKit name, logo and heart symbol are trademarks of LaskaKit s.r.o. They are not covered by the GPL and may not be used in modified versions in a way that suggests endorsement by LaskaKit s.r.o. Renke and RS-FSXCS-N01 are names of Shandong Renke Control Technology Co., Ltd.; this project is not affiliated with them.
+
+The executables bundle Qt and PySide6, which are licensed under the LGPL v3, and the Python runtime, which is under the PSF license. These are compatible with distributing this program under the GPL v3.

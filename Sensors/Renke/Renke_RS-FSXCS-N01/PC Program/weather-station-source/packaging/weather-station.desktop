@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RS-FSXCS-N01 Weather Station Tool
+Comment=Read and configure the Renke RS-FSXCS-N01 weather station over a USB to RS485 adapter
+Exec=weather-station
+Icon=weather-station
+Categories=Utility;Science;Electronics;
+Terminal=false
