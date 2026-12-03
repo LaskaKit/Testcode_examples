@@ -4,12 +4,13 @@
 
 Designed by **LaskaKit s.r.o.** ([www.laskakit.cz](https://www.laskakit.cz))
 
-A small desktop app that reads and configures the **Renke RS-FSXCS-N01** ultrasonic integrated weather station (wind speed and direction, temperature, humidity, pressure, and depending on the model noise, PM2.5/PM10 or CO2, light, rainfall, solar radiation and compass) over a **USB to RS485 adapter** such as the common CH340-based dongles. It is an open replacement for the vendor's Windows-only "485 Parameter Configuration Tool". It runs on Linux, Windows and macOS and is distributed as a single portable executable, so nothing needs to be installed.
+A small desktop app that reads and configures the **Renke RS-FSXCS-N01** ultrasonic integrated weather station (wind speed and direction, temperature, humidity, pressure, and depending on the model noise, PM2.5/PM10 or CO2, light, rainfall, solar radiation and compass) over a **USB to RS485 adapter** such as the common CH340-based dongles. It is an open replacement for the vendor's Windows-only "485 Parameter Configuration Tool". It runs on Linux, Windows and macOS and is distributed as a single portable file per operating system, so nothing needs to be installed.
 
 ## Features
 
 - Automatic detection of USB to RS485 adapters (CH340, CP2102, FTDI, Prolific)
-- **Find sensor**: tries every baud rate (1200 to 115200) and addresses 1, 0xFF and broadcast, like the vendor tool's "test baud rate" button
+- **Find sensor**: searches every USB serial port at every baud rate (1200 to 115200) with addresses 1, 0xFF and broadcast, like the vendor tool's "test baud rate" button. Stations found are listed at the top of the port list as "Weather Station 1", "Weather Station 2" and so on, and the app connects to the first one automatically
+- Sensors the station does not have are greyed out as "not detected"
 - Single reads or continuous polling at a chosen interval
 - Change the Modbus **address** and **baud rate**
 - Calibration: wind direction 180° rotation, wind speed zeroing, rainfall reset, optical rain sensor sensitivity
@@ -19,11 +20,13 @@ A small desktop app that reads and configures the **Renke RS-FSXCS-N01** ultraso
 
 ## Downloads
 
-| Platform | File |
-| --- | --- |
-| Linux (x86_64) | `RS-FSXCS-N01_Weather_Station-<version>-x86_64.AppImage` |
-| Windows (x64) | `RS-FSXCS-N01_Weather_Station-<version>-windows-x64.exe` |
-| macOS | `RS-FSXCS-N01_Weather_Station-<version>-macos-<arch>.zip` |
+The ready-made files are in the `PC Program` folder, next to this source folder.
+
+| Platform | File | Requirements |
+| --- | --- | --- |
+| Linux (x86_64) | `RS-FSXCS-N01_Weather_Station-<version>-x86_64.AppImage` | glibc 2.28 or newer (Fedora 29+, Ubuntu 18.10+, Debian 10+, RHEL 8+), X11 or Wayland |
+| Windows (x64) | `RS-FSXCS-N01_Weather_Station-<version>-windows-x64.exe` | Windows 10 (version 1809 or newer) or Windows 11 |
+| macOS | `RS-FSXCS-N01_Weather_Station-<version>-macos-universal.zip` | macOS 12 Monterey or newer, Apple Silicon or Intel |
 
 ### Linux
 
@@ -31,6 +34,8 @@ A small desktop app that reads and configures the **Renke RS-FSXCS-N01** ultraso
 chmod +x RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
 ./RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
 ```
+
+The AppImage works on both X11 and Wayland desktops. On a Wayland session it runs as a native Wayland app and falls back to XWayland if needed. To force one or the other, start it with `QT_QPA_PLATFORM=xcb` (X11) or `QT_QPA_PLATFORM=wayland`.
 
 Your user needs access to serial ports. On Fedora-based distributions (including Ultramarine) and most others:
 
@@ -40,15 +45,17 @@ sudo usermod -aG dialout $USER
 
 Then log out and back in. If the adapter appears for a second and then disappears, the `brltty` braille service may be claiming it; `sudo dnf remove brltty` (or the equivalent for your distribution) fixes that if you do not use a braille display.
 
-If the AppImage refuses to start with a FUSE error, either install FUSE 2 (`sudo dnf install fuse fuse-libs`) or run it with `--appimage-extract-and-run`.
+If your system cannot mount AppImages at all (for example inside some containers), run it with `--appimage-extract-and-run`.
 
 ### Windows
 
-Run the `.exe` directly. Windows usually installs the CH340 driver automatically through Windows Update; if the adapter does not show up as a COM port in Device Manager, install the CH340 driver from the WCH website. SmartScreen may warn about an unsigned app: choose "More info" and then "Run anyway".
+Run the `.exe` directly. The first start takes a few seconds while it unpacks itself. Windows usually installs the CH340 driver automatically through Windows Update; if the adapter does not show up as a COM port in Device Manager, install the CH340 driver from the WCH website. SmartScreen may warn about an unsigned app: choose "More info" and then "Run anyway".
 
 ### macOS
 
-Unzip and move the app to Applications. macOS 11 and newer include a CH340 driver; the adapter shows up as `cu.wchusbserial...` or `cu.usbserial...`. Because the app is not signed, the first launch needs right-click, then "Open", or:
+Unzip and move the app to Applications. The same app runs natively on Apple Silicon and Intel Macs. macOS includes a CH340 driver; the adapter shows up as `cu.wchusbserial...` or `cu.usbserial...`.
+
+The app is not signed by Apple, so macOS blocks the first launch. Try to open it once, then go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Alternatively, run this in Terminal before the first launch:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/RS-FSXCS-N01 Weather Station Tool.app"
@@ -69,14 +76,23 @@ Factory settings: Modbus-RTU, **4800 baud**, 8N1, address **1**.
 
 ## Using the app
 
-1. Plug in the adapter, pick its port (it is usually selected automatically) and press **Connect**.
-2. Press **Find sensor** if you are unsure of the baud rate or address. Connect only one sensor while searching.
-3. On the **Measurements** tab press **Read once** or **Start polling**. Use **Log to CSV...** to record readings to a file.
-4. On the **Settings and calibration** tab you can change the address and baud rate and run the calibrations.
+1. Plug in the adapter(s) and press **Find sensor**. The app searches every USB serial port (and the selected port, if that is not a USB one) and connects to the first weather station it finds, using the baud rate and address that station answered on. Connect only one station to each RS485 adapter while searching.
+2. If it finds several stations, they move to the top of the port list as "Weather Station 1", "Weather Station 2" and so on, for example `/dev/ttyUSB0 - Weather Station 1` (`COM3 - Weather Station 1` on Windows). Pick another one and press **Connect**; its baud rate and address are filled in for you.
+3. If you already know the port, baud rate and address, you can skip the search: pick the port, set the values and press **Connect**.
+4. On the **Measurements** tab press **Read once** or **Start polling**. Use **Log to CSV...** to record readings to a file.
+5. On the **Settings and calibration** tab you can change the address and baud rate and run the calibrations.
+
+Searching takes about 8 seconds for each port without a station, because every baud rate has to be tried. Press **Stop search** to cancel.
 
 Tick **Show raw Modbus frames** to see every request and reply in hex, which helps diagnose wiring or address problems.
 
-Models without some of the sensors return fixed values for them (for example noise 30 dB, or 0). The PM2.5 and PM10 registers carry CO2 in ppm on the CO2 variants.
+### Sensors that are not fitted
+
+The station has no register that tells which sensors it has. Instead, a sensor the model lacks keeps reporting an idle value: 0, or 30 dB for noise. The app greys out a sensor's card and marks it "not detected" while every reading since connecting has had that idle value, and turns it back to normal for good the first time a real value arrives. Hover over a card to see why it is greyed out.
+
+Illuminance, solar radiation and rainfall can be 0 on a station that does have those sensors: light and radiation read 0 at night, and rainfall reads 0 until it rains (or after a rainfall reset). Those cards may start greyed out and turn normal once there is light or rain. Wind is never greyed out, because every model has it.
+
+The PM2.5 and PM10 registers carry CO2 in ppm on the CO2 variants.
 
 ## Registers
 
@@ -121,36 +137,26 @@ On Fedora-based systems you can use the distribution package instead: `sudo dnf 
 
 ## Building the executables
 
-PyInstaller cannot cross-compile, so each executable has to be built on its own operating system.
+The release files are built with the scripts in [`scripts/`](scripts/README.md). All three platforms are built on a single Linux x86_64 machine:
 
-**Linux AppImage** (needs `python3`, `curl` and internet access on first run):
+- **Linux:** a portable Python with a trimmed-down PySide6, packed into an AppImage. It deliberately uses the system's graphics and C++ libraries, so it keeps working with current graphics drivers on newer distributions.
+- **Windows:** PyInstaller running under Wine, producing one self-contained `.exe`.
+- **macOS:** one universal `.app` containing native Python interpreters for Apple Silicon and Intel. This needs no Mac to build, but should be tried on a real Mac after changes.
 
-```bash
-./packaging/build_appimage.sh
-```
+[`scripts/README.md`](scripts/README.md) lists the inputs to download first, the settings to adjust, and the test scripts. Those tests include a simulated weather station for testing the search without hardware.
 
-For X11 support to be self-contained, have `libxcb-cursor` installed on the build machine (Fedora: `xcb-util-cursor`, Debian/Ubuntu: `libxcb-cursor0`); the script bundles it.
-
-**Windows and macOS:**
-
-```bash
-pip install -r requirements.txt pyinstaller pillow
-python packaging/build.py
-```
-
-Results land in `dist/`.
-
-**All three at once:** push the project to GitHub. The workflow in `.github/workflows/build.yml` builds every platform on each push and attaches the executables to a release when you push a tag such as `v1.0.0`.
+The older scripts are still in `packaging/` (`build_appimage.sh` for Linux, `build.py` for Windows and macOS) together with the GitHub workflow in `.github/workflows/build.yml`. They use PyInstaller on each operating system separately. Their AppImage bundles its own C++ runtime and needs glibc 2.35 or newer, so the `scripts/` builds are the recommended ones.
 
 ## Project layout
 
 ```
 src/weather_station.py          the application
-packaging/build_appimage.sh     Linux AppImage build
-packaging/build.py              Windows / macOS build
+scripts/                        release builds for all three platforms, and tests (see scripts/README.md)
+packaging/build_appimage.sh     older Linux AppImage build
+packaging/build.py              older Windows / macOS build
 packaging/weather-station.*     app icon (SVG source, PNG) and desktop entry
 packaging/laskakit-*.png        LaskaKit logo (About dialog) and heart (icon badge)
-.github/workflows/build.yml     CI builds for all platforms
+.github/workflows/build.yml     older CI builds for all platforms
 ```
 
 ## License
