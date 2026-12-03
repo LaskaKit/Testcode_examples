@@ -1,153 +1,164 @@
-# Open LED Badge
+# RS-FSXCS-N01 Weather Station Tool
 
-Od [LaskaKit](https://www.laskakit.cz). Vytvořeno pro
-[LED jmenovku LaskaKit](https://www.laskakit.cz/en/bluetooth-led-badge/) (11 x 46, jednobarevná),
-funguje i s dalšími jmenovkami ze stejné rodiny.
+![LaskaKit](packaging/laskakit-logo.png)
 
-Multiplatformní náhrada programu „LED Display Profession Program“ (`BmpBadge.exe`), který
-běží jen ve Windows a slouží k programování LED jmenovek. Napsáno v Pythonu s PySide6 (Qt 6).
+Navrhla společnost **LaskaKit s.r.o.** ([www.laskakit.cz](https://www.laskakit.cz))
 
-Podporované jmenovky:
+Malá desktopová aplikace pro čtení údajů a konfiguraci integrované ultrazvukové meteostanice **Renke RS-FSXCS-N01** (rychlost a směr větru, teplota, vlhkost, tlak a podle modelu také hluk, PM2.5/PM10 nebo CO2, osvětlení, srážky, sluneční záření a kompas) přes **převodník USB na RS485**, například běžné převodníky s čipem CH340. Jde o otevřenou náhradu výrobcova nástroje „485 Parameter Configuration Tool“, který funguje jen ve Windows. Aplikace běží na Linuxu, Windows i macOS a distribuuje se jako jediný přenosný spustitelný soubor, takže není potřeba nic instalovat.
 
-* USB jmenovky s ID `0416:5020` (jednobarevné i RGB, 11, 12 nebo 16 řádků, nebo libovolná
-  výška od 7 do 16 řádků).
-* Starší sériové jmenovky, jednobarevné (1200 Bd) a barevné (115200 Bd).
+## Funkce
 
-## Přenosné sestavení
+- Automatické rozpoznání převodníků USB na RS485 (CH340, CP2102, FTDI, Prolific)
+- **Find sensor** (Najít senzor): vyzkouší všechny přenosové rychlosti (1200 až 115200) a adresy 1, 0xFF a broadcast, podobně jako tlačítko „test baud rate“ v nástroji výrobce
+- Jednorázové čtení nebo průběžné dotazování v nastaveném intervalu
+- Změna **adresy** Modbus a **přenosové rychlosti**
+- Kalibrace: otočení směru větru o 180°, nulování rychlosti větru, vynulování srážek, citlivost optického srážkoměru
+- Záznam do CSV s časovými značkami
+- Volitelné zobrazení surových rámců Modbus pro hledání chyb v zapojení
+- Korektní reakce na odpojení převodníku
 
-Každý skript vytvoří jeden samostatný soubor, který obsahuje Python, Qt a všechny knihovny,
-a k tomu druhý soubor s nástrojem pro příkazový řádek (`ledbadge-cli-<verze>-<systém>`).
-Spusťte ho na systému, pro který sestavujete:
+## Ke stažení
 
-| Systém                          | Příkaz                                                             | Výsledek                                        |
-|---------------------------------|--------------------------------------------------------------------|-------------------------------------------------|
-| Linux (X11 a Wayland)           | `packaging/build_linux.sh`                                         | `dist/OpenLedBadge-<verze>-linux-x86_64`        |
-| macOS 14+                       | `packaging/build_macos.sh`                                         | `dist/OpenLedBadge.app` a k tomu `.dmg` a `.zip` |
-| Windows 10 a 11                 | `powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1` | `dist\OpenLedBadge-<verze>-windows-x64.exe`     |
+| Platforma | Soubor |
+| --- | --- |
+| Linux (x86_64) | `RS-FSXCS-N01_Weather_Station-<verze>-x86_64.AppImage` |
+| Windows (x64) | `RS-FSXCS-N01_Weather_Station-<verze>-windows-x64.exe` |
+| macOS | `RS-FSXCS-N01_Weather_Station-<verze>-macos-<architektura>.zip` |
 
-Poznámky:
-
-* **Linux**: ve výchozím nastavení probíhá sestavení v kontejneru s Debianem 12 (podman nebo
-  docker), takže výsledný program funguje na každé distribuci s glibc 2.36 nebo novější
-  (Debian 12+, Ubuntu 24.04+, Fedora 37+ a další). Proměnnou `BUILD_IMAGE` lze zvolit jiný
-  obraz založený na Debianu. Volba `--native` sestaví program místním Pythonem; výsledek pak
-  potřebuje glibc minimálně tak novou, jako má počítač, na kterém se sestavoval.
-  Program obsahuje platformní moduly pro X11 (`xcb`) a Wayland a knihovny X, které mnoha
-  systémům chybí (například `libxcb-cursor`). Qt si samo vybere Wayland nebo X11; vynutit
-  jedno z nich lze proměnnou `QT_QPA_PLATFORM=xcb` nebo `wayland`. Přístup k USB i tak
-  vyžaduje pravidlo udev popsané níže.
-* **macOS**: aplikace pro macOS je ze své podstaty složka, takže jediným výstupem je `.app`
-  (dodávaná uvnitř `.dmg`). Bez `CODESIGN_IDENTITY` je podepsaná jen ad-hoc a uživatelé ji
-  musí poprvé otevřít přes pravé tlačítko > Otevřít. Pro podepsané a notarizované vydání
-  nastavte `CODESIGN_IDENTITY` a `NOTARY_PROFILE`. `TARGET_ARCH=universal2` vytvoří jedno
-  sestavení pro Intel i Apple Silicon (vyžaduje Python universal2 z python.org).
-* **Windows**: pro podepsání `.exe` nastavte `SIGN_CERT_THUMBPRINT`. Nepodepsané
-  jednosouborové programy mohou vyvolat varování SmartScreen.
-* Jednosouborové programy se při spuštění rozbalují do dočasné složky, takže se otevírají
-  sekundu nebo dvě.
-* Přenosná složka `userdata` se vytváří vedle spustitelného souboru (Linux, Windows). V macOS
-  se nastavení ukládá do `~/Library/Application Support`.
-
-## Spuštění ze zdrojových kódů
+### Linux
 
 ```bash
-./run.sh
+chmod +x RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
+./RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
 ```
 
-První spuštění vytvoří `.venv` a nainstaluje závislosti z `requirements.txt`.
-Ručně se to dělá takto:
+Váš uživatel potřebuje přístup k sériovým portům. Na distribucích založených na Fedoře (včetně Ultramarine) a na většině ostatních:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python main.py
+sudo usermod -aG dialout $USER
 ```
 
-### Oprávnění k USB (Linux)
+Poté se odhlaste a znovu přihlaste. Pokud se převodník na vteřinu objeví a pak zmizí, může si ho zabírat služba pro Braillovo písmo `brltty`; pokud Braillský řádek nepoužíváte, pomůže `sudo dnf remove brltty` (nebo obdobný příkaz vaší distribuce).
 
-Bez tohoto kroku odeslání skončí chybou oprávnění:
+Pokud AppImage odmítne spustit s chybou FUSE, buď nainstalujte FUSE 2 (`sudo dnf install fuse fuse-libs`), nebo ji spusťte s parametrem `--appimage-extract-and-run`.
+
+### Windows
+
+Soubor `.exe` spusťte přímo. Windows obvykle nainstalují ovladač CH340 automaticky přes Windows Update; pokud se převodník ve Správci zařízení neobjeví jako port COM, nainstalujte ovladač CH340 z webu společnosti WCH. SmartScreen může varovat před nepodepsanou aplikací: zvolte „Další informace“ a pak „Přesto spustit“.
+
+### macOS
+
+Rozbalte archiv a přesuňte aplikaci do složky Aplikace. macOS 11 a novější obsahují ovladač CH340; převodník se zobrazí jako `cu.wchusbserial...` nebo `cu.usbserial...`. Protože aplikace není podepsaná, při prvním spuštění na ni klikněte pravým tlačítkem a zvolte „Otevřít“, případně použijte:
 
 ```bash
-sudo cp 99-led-badge.rules /etc/udev/rules.d/
-sudo udevadm control --reload-rules
-sudo udevadm trigger
+xattr -dr com.apple.quarantine "/Applications/RS-FSXCS-N01 Weather Station Tool.app"
 ```
 
-Potom jmenovku odpojte a znovu připojte. U sériových jmenovek se přidejte do skupiny
-`dialout` (`sudo usermod -aG dialout $USER`), odhlaste se a znovu přihlaste.
+## Zapojení
 
-## Přenosná data
+| Vodič senzoru | Připojit na |
+| --- | --- |
+| Hnědý | Napájení + (10 až 30 V DC) |
+| Černý | Napájení - **a** GND převodníku |
+| Žlutý (nebo zelený) | A převodníku (někdy označeno D+ nebo 485+) |
+| Modrý | B převodníku (někdy označeno D- nebo 485-) |
 
-Nastavení a poslední relace se ukládají do složky `userdata` vedle aplikace, pokud do ní
-lze zapisovat, takže celou složku aplikace můžete přesouvat. Jinak aplikace použije běžnou
-datovou složku uživatele. Relace se ukládá při ukončení a načítá při spuštění, stejně jako
-v původním programu.
+Převodník USB senzor nenapájí. Pokud nic neodpovídá, nejčastěji pomůže prohodit A a B, protože je výrobci označují nejednotně.
 
-## Funkce ve srovnání s původním programem
+Tovární nastavení: Modbus-RTU, **4800 Bd**, 8N1, adresa **1**.
 
-| Původní program                                                       | Zde                                                         |
-|-----------------------------------------------------------------------|-------------------------------------------------------------|
-| 8 zpráv, každá se zaškrtnutím k odeslání                              | Stejné                                                      |
-| Pro každou zprávu: rychlost 1-8, 9 režimů zobrazení, blikání, rámeček („lamp“) | Stejné                                             |
-| Globální jas 100/75/50/25 %                                           | Stejné                                                      |
-| Text systémovými písmy (písmo, velikost, tučné, kurzíva, posun nahoru/dolů) | Stejné                                                |
-| „Auto“ pixelová písma pro ASCII/CJK, „Fall“ otočené znaky CJK          | Stejné, pokud je nastavena složka s písmy                   |
-| Barvy jednotlivých znaků na RGB jmenovkách (7 barev)                  | Stejné                                                      |
-| 16 vkládaných ikon (`~0`..`~f`)                                        | 16 ikon, nový vzhled                                         |
-| Úpravy pixelů (levé tlačítko kreslí, pravé maže)                       | Stejné, navíc přiblížení a kreslení čar tažením              |
-| Načtení BMP/JPG/GIF/ICO, animovaný GIF jako snímky po 48 sloupcích     | Stejné, navíc PNG/WebP, přizpůsobení výšce a inverze         |
-| Uložení zprávy jako obrázku                                            | PNG nebo BMP                                                |
-| Náhled posunu/animace                                                  | Přibližný náhled všech režimů                               |
-| Typ jmenovky 11/12/16 řádků, jednobarevná nebo RGB, vlastní počet řádků | Stejné                                                     |
-| Šířka náhledu, mřížka, kulaté/čtvercové body                           | Stejné                                                      |
-| Adresa: zápis adresy, odeslání na adresu, ignorování adresy            | Stejné (zapíná se v nastavení)                              |
-| Export souboru `.led`                                                  | Stejné bajty, jaké se posílají přes USB                     |
-| Odesílání přes USB HID a sériový port                                  | Stejné                                                      |
-| Nový/Otevřít/Uložit/Uložit jako (`.tls`)                               | Stejné, jako `.ledbadge` (JSON). Staré soubory `.tls` se nenačítají |
-| Vzhledy (skiny), 8 jazyků rozhraní, nápověda ve formátu Word           | Není součástí; rozhraní v angličtině                         |
-| Ověřování licence přes místní službu TCP                               | Není součástí; jeho „bezpečnostní kód“ lze nastavit v nastavení |
+## Používání aplikace
 
-## Nástroj pro příkazový řádek
+1. Připojte převodník, vyberte jeho port (obvykle je vybrán automaticky) a stiskněte **Connect** (Připojit).
+2. Pokud si nejste jisti přenosovou rychlostí nebo adresou, stiskněte **Find sensor** (Najít senzor). Během hledání mějte připojený jen jeden senzor.
+3. Na kartě **Measurements** (Měření) stiskněte **Read once** (Přečíst jednou) nebo **Start polling** (Spustit dotazování). Pomocí **Log to CSV...** (Záznam do CSV) můžete ukládat naměřené hodnoty do souboru.
+4. Na kartě **Settings and calibration** (Nastavení a kalibrace) můžete změnit adresu a přenosovou rychlost a spustit kalibrace.
 
-`ledbadge_cli.py` (v sestavení jako `ledbadge-cli`) posílá data do jmenovky bez grafického
-rozhraní, pro skripty a automatizaci:
+Zaškrtnutím **Show raw Modbus frames** (Zobrazit surové rámce Modbus) uvidíte každý požadavek a odpověď v šestnáctkovém tvaru, což pomáhá odhalit problémy se zapojením nebo adresou.
+
+Modely, kterým některé senzory chybí, pro ně vracejí pevné hodnoty (například hluk 30 dB nebo 0). U variant s CO2 obsahují registry PM2.5 a PM10 koncentraci CO2 v ppm.
+
+## Registry
+
+Podle uživatelské příručky Renke RS-FSXCS-N01-* V1.8. Registry typu holding, funkce 0x03 (pro 500 až 515 funguje i 0x04), zápis funkcí 0x06.
+
+| Registr | Obsah | Měřítko |
+| --- | --- | --- |
+| 500 (0x01F4) | Rychlost větru | m/s × 10 |
+| 501 | Síla větru | stupeň Beaufortovy stupnice |
+| 502 | Směr větru, 8 stupňů | 0 = S, 2 = V ... |
+| 503 | Směr větru | stupně, 0 = sever, po směru hodinových ručiček |
+| 504 | Vlhkost | %RH × 10 |
+| 505 | Teplota | °C × 10, se znaménkem |
+| 506 | Hluk | dB × 10 |
+| 507 | PM2.5 (nebo CO2) | µg/m³ (ppm) |
+| 508 | PM10 (nebo CO2) | µg/m³ (ppm) |
+| 509 | Tlak vzduchu | kPa × 10 |
+| 510, 511 | Osvětlení, horní a dolní slovo | lx |
+| 512 | Osvětlení | stovky lx |
+| 513 | Srážky | mm × 10 |
+| 514 | Úhel elektronického kompasu | stupně × 100 |
+| 515 | Celkové sluneční záření | W/m² |
+| 0x6000 | Posun směru větru | 0 = normální, 1 = otočeno o 180° |
+| 0x6001 | Nulování rychlosti větru | zapište 0xAA, počkejte 10 s |
+| 0x6002 | Vynulování srážek | zapište 0x5A |
+| 0x6003 | Citlivost optického srážkoměru | výchozí 0x11, nižší = citlivější |
+| 0x07D0 | Adresa zařízení | 1 až 254 |
+| 0x07D1 | Kód přenosové rychlosti | 0 = 2400, 1 = 4800, 2 = 9600, 3 = 19200, 4 = 38400, 5 = 57600, 6 = 115200, 7 = 1200 |
+
+Registry adresy a přenosové rychlosti (0x07D0, 0x07D1) jsou společné konfigurační registry zařízení Renke. V příručce V1.8 uvedeny nejsou, proto je aplikace nejprve přečte a tlačítko **Write baud rate** (Zapsat přenosovou rychlost) zpřístupní jen tehdy, když kód hlášený senzorem odpovídá rychlosti, kterou skutečně komunikuje.
+
+## Spuštění ze zdrojového kódu
+
+Vyžaduje Python 3.9 nebo novější.
 
 ```bash
-python3 ledbadge_cli.py list                                   # připojené jmenovky
-python3 ledbadge_cli.py send "Jan Novák" --mode still           # jméno, které se nehýbe
-python3 ledbadge_cli.py send -m "Ahoj" --mode left --speed 6 -m "~0 LaskaKit" --mode still
-python3 ledbadge_cli.py send -i obrazek.png --scale --mode still
-python3 ledbadge_cli.py send "Ahoj" --output ahoj.led            # uložit místo odeslání
-python3 ledbadge_cli.py send "Ahoj" --dry-run                    # zobrazit bajty
-python3 ledbadge_cli.py send-file ahoj.led                       # odeslat soubor .led nebo projekt .ledbadge
+pip install -r requirements.txt
+python3 src/weather_station.py
 ```
 
-Každé `-m` (text) nebo `-i` (obrázek) začíná novou zprávu a volby uvedené za ním platí pro
-tuto zprávu. `python3 ledbadge_cli.py send --help` vypíše všechny volby.
+Na systémech založených na Fedoře můžete místo toho použít balíček distribuce: `sudo dnf install python3-pyside6`.
 
-## Vlastní software
+## Sestavení spustitelných souborů
 
-[PROTOCOL.md](PROTOCOL.md) podrobně popisuje komunikační protokol jmenovky včetně
-vzorového příkladu. [examples/minimal_send.py](examples/minimal_send.py) je krátký program
-pro odesílání bez dalších závislostí, ze kterého můžete vyjít. Stejně jako zbytek
-repozitáře je licencován pod GNU GPL v3.
+PyInstaller neumí křížovou kompilaci, takže každý spustitelný soubor je nutné sestavit na jeho vlastním operačním systému.
+
+**Linux AppImage** (při prvním spuštění potřebuje `python3`, `curl` a přístup k internetu):
+
+```bash
+./packaging/build_appimage.sh
+```
+
+Aby podpora X11 byla soběstačná, mějte na sestavovacím počítači nainstalovanou knihovnu `libxcb-cursor` (Fedora: `xcb-util-cursor`, Debian/Ubuntu: `libxcb-cursor0`); skript ji přibalí.
+
+**Windows a macOS:**
+
+```bash
+pip install -r requirements.txt pyinstaller pillow
+python packaging/build.py
+```
+
+Výsledky najdete ve složce `dist/`.
+
+**Všechny tři najednou:** nahrajte projekt na GitHub. Workflow v `.github/workflows/build.yml` při každém push sestaví všechny platformy a když nahrajete tag, například `v1.0.0`, připojí spustitelné soubory k vydání (release).
+
+## Struktura projektu
+
+```
+src/weather_station.py          aplikace
+packaging/build_appimage.sh     sestavení AppImage pro Linux
+packaging/build.py              sestavení pro Windows / macOS
+packaging/weather-station.*     ikona aplikace (zdrojové SVG, PNG) a položka pro plochu (.desktop)
+packaging/laskakit-*.png        logo LaskaKit (dialog O aplikaci) a srdíčko (odznak na ikoně)
+.github/workflows/build.yml     sestavení pro všechny platformy v CI
+```
 
 ## Licence
 
-Copyright (C) 2026 LaskaKit.
+Copyright (C) 2026 LaskaKit s.r.o.
 
-Tento program je svobodný software šířený pod licencí GNU General Public License,
-verze 3 nebo novější. Viz [LICENSE](LICENSE).
+Tento program je svobodný software: můžete jej šířit a upravovat podle podmínek GNU General Public License, jak ji zveřejnila Free Software Foundation, a to buď verze 3 této licence, nebo (podle vaší volby) kterékoli pozdější verze. Úplné znění najdete v souboru [LICENSE](LICENSE). (Tento překlad je pouze informativní; právně závazné je anglické znění licence.)
 
-Název LaskaKit, logo LaskaKit a další ochranné známky laskakit.cz licence GPL nepokrývá
-a bez svolení je nelze používat. Komponenty třetích stran a jejich licence jsou uvedeny
-v `ledbadge/resources/THIRD_PARTY_NOTICES.txt` a v dialogu O aplikaci (About).
+Název, logo a symbol srdce LaskaKit jsou ochranné známky společnosti LaskaKit s.r.o. Nevztahuje se na ně licence GPL a v upravených verzích je nelze používat způsobem, který by naznačoval podporu ze strany LaskaKit s.r.o. Renke a RS-FSXCS-N01 jsou názvy společnosti Shandong Renke Control Technology Co., Ltd.; tento projekt s ní není nijak spojen.
 
-## Testy
-
-```bash
-.venv/bin/pip install pytest
-QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest
-```
-
-Nastavením `LEDBADGE_TEST_FONTLIB=/cesta/k/fontlib` se otestují i pixelová písma.
+Spustitelné soubory obsahují Qt a PySide6, které jsou licencovány pod LGPL v3, a běhové prostředí Pythonu pod licencí PSF. Tyto licence jsou slučitelné s šířením tohoto programu pod GPL v3.
