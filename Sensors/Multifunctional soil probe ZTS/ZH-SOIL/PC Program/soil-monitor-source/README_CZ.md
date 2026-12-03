@@ -6,7 +6,7 @@ Navrženo společností **LaskaKit s.r.o.** ([www.laskakit.cz](https://www.laska
 
 [English version](README.md)
 
-Malá desktopová aplikace pro čtení půdního senzoru **ZH-SOIL7** 7v1 (teplota, vlhkost, vodivost, pH a k tomu odhadovaná salinita a N/P/K) přes **převodník USB na RS485**, například běžné převodníky s čipem CH340. Běží na Linuxu, Windows i macOS a distribuuje se jako jediný přenosný spustitelný soubor, takže není potřeba nic instalovat.
+Malá desktopová aplikace pro čtení půdního senzoru **ZH-SOIL7** 7v1 (teplota, vlhkost, vodivost, pH a k tomu odhadovaná salinita a N/P/K) přes **převodník USB na RS485**, například běžné převodníky s čipem CH340. Běží na Linuxu, Windows i macOS a stáhnete si ho jako přenosnou aplikaci, takže není potřeba nic instalovat.
 
 ## Funkce
 
@@ -35,7 +35,7 @@ chmod +x ZH-SOIL7_Soil_Monitor-*-x86_64.AppImage
 ./ZH-SOIL7_Soil_Monitor-*-x86_64.AppImage
 ```
 
-Váš uživatel potřebuje přístup k sériovým portům. Na distribucích založených na Fedoře (včetně Ultramarine) a na většině ostatních:
+Váš uživatel potřebuje přístup k sériovým portům.
 
 ```bash
 sudo usermod -aG dialout $USER
