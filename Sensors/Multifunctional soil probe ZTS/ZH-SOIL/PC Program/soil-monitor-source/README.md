@@ -33,7 +33,7 @@ chmod +x ZH-SOIL7_Soil_Monitor-*-x86_64.AppImage
 ./ZH-SOIL7_Soil_Monitor-*-x86_64.AppImage
 ```
 
-Your user needs access to serial ports. On Fedora-based distributions (including Ultramarine) and most others:
+Your user needs access to serial ports:
 
 ```bash
 sudo usermod -aG dialout $USER
