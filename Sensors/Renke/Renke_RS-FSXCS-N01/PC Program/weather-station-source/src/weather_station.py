@@ -29,6 +29,7 @@ Run:          python3 weather_station.py
 import csv
 import datetime
 import os
+import re
 import sys
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -41,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 APP_NAME = "RS-FSXCS-N01 Weather Station Tool"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 APP_COPYRIGHT = "Copyright (C) 2026 LaskaKit s.r.o."
 
 
@@ -98,9 +99,60 @@ FIELDS = [
     ("radiation", "Solar radiation", "W/m²", "Register 515"),
     ("compass", "Compass", "°", "Register 514, value / 100 (only with built-in compass, -CP)"),
 ]
+# Sensor detection.
+# The station has no register that says which sensors are fitted: a sensor the model
+# lacks keeps reporting an idle value (0, or 30.0 dB for noise). A card is greyed out
+# while every reading since connecting has had its idle value, and returns to normal
+# the first time a real value arrives. Wind is never greyed out, every variant has it.
+# key -> (test that is True when the reading looks idle, explanation for the tooltip)
+NOT_DETECTED_TIP = "Greyed out: every reading since connecting was {idle}, which is what " \
+                   "the station reports when this sensor is not fitted."
+OPTIONAL_SENSORS = {
+    "temperature": (lambda v: v["temperature"] == 0 and v["humidity"] == 0,
+                    NOT_DETECTED_TIP.format(idle="0 °C together with 0 %RH")),
+    "humidity": (lambda v: v["humidity"] == 0, NOT_DETECTED_TIP.format(idle="0 %RH")),
+    "pressure": (lambda v: v["pressure_kpa"] == 0, NOT_DETECTED_TIP.format(idle="0 hPa")),
+    "noise": (lambda v: v["noise"] in (0, 30.0),
+              NOT_DETECTED_TIP.format(idle="30.0 dB (the bottom of the range)")),
+    "pm25": (lambda v: v["pm25"] == 0, NOT_DETECTED_TIP.format(idle="0")),
+    "pm10": (lambda v: v["pm10"] == 0, NOT_DETECTED_TIP.format(idle="0")),
+    "lux": (lambda v: v["lux"] == 0 and v["lux_x100"] == 0,
+            NOT_DETECTED_TIP.format(idle="0 lx") + " A fitted sensor also reads 0 in "
+            "complete darkness, so this turns normal once there is light."),
+    "rain": (lambda v: v["rain"] == 0,
+             NOT_DETECTED_TIP.format(idle="0 mm") + " A fitted rain sensor also reads 0 "
+             "until it rains (or after the rainfall reset), so this turns normal with the "
+             "first rain."),
+    "radiation": (lambda v: v["radiation"] == 0,
+                  NOT_DETECTED_TIP.format(idle="0 W/m²") + " A fitted sensor also reads 0 "
+                  "at night, so this turns normal in daylight."),
+    "compass": (lambda v: v["compass"] == 0, NOT_DETECTED_TIP.format(idle="0.00°")),
+}
+
 CSV_COLUMNS = ["wind_speed", "wind_level", "wind_dir_level", "wind_dir", "humidity",
                "temperature", "noise", "pm25", "pm10", "pressure_kpa", "lux", "lux_x100",
                "rain", "compass", "radiation"]
+
+
+def port_display_name(info: QSerialPortInfo) -> str:
+    """COM3 on Windows, /dev/ttyUSB0 or /dev/cu.usbserial-1410 elsewhere."""
+    return info.portName() if sys.platform == "win32" else info.systemLocation()
+
+
+def natural_key(text):
+    """Sort ttyUSB2 before ttyUSB10 and COM3 before COM10."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", text)]
+
+
+def list_serial_ports():
+    """Available ports in natural order. On macOS every device appears twice, as
+    /dev/cu.* and /dev/tty.*; only the cu.* entry is kept (the one meant for outgoing use)."""
+    ports = QSerialPortInfo.availablePorts()
+    if sys.platform == "darwin":
+        names = {p.portName() for p in ports}
+        ports = [p for p in ports
+                 if not (p.portName().startswith("tty.") and "cu." + p.portName()[4:] in names)]
+    return sorted(ports, key=lambda p: natural_key(port_display_name(p)))
 
 
 def crc16(data: bytes) -> int:
@@ -316,9 +368,21 @@ class ValueCard(QFrame):
         super().__init__()
         self.setFrameShape(QFrame.StyledPanel)
         self.setMinimumWidth(170)
+        self.base_tip = tooltip
         self.setToolTip(tooltip)
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(label))
+        top = QHBoxLayout()
+        self.title = QLabel(label)
+        top.addWidget(self.title)
+        top.addStretch()
+        self.status = QLabel("not detected")
+        sf = QFont()
+        sf.setItalic(True)
+        self.status.setFont(sf)
+        self.status.setEnabled(False)          # drawn in the palette's disabled (grey) colour
+        self.status.hide()
+        top.addWidget(self.status)
+        lay.addLayout(top)
         self.value = QLabel("--")
         f = QFont()
         f.setPointSize(20)
@@ -329,6 +393,17 @@ class ValueCard(QFrame):
 
     def set_value(self, text):
         self.value.setText(f"{text} {self.unit}".strip())
+
+    def set_detected(self, detected, why=""):
+        """Grey the card out (detected=False) when the sensor looks absent."""
+        self.title.setEnabled(detected)
+        self.value.setEnabled(detected)
+        self.status.setVisible(not detected)
+        self.setToolTip(self.base_tip if detected else f"{self.base_tip}\n\n{why}")
+
+    def reset(self):
+        self.value.setText("--")
+        self.set_detected(True)
 
 
 class MainWindow(QMainWindow):
@@ -342,8 +417,16 @@ class MainWindow(QMainWindow):
         self.link.traffic.connect(self._on_traffic)
         self.poll_timer = QTimer(self)
         self.poll_timer.timeout.connect(self._poll)
-        self.scan_queue = []
+        self.scan_queue = []          # (baud, address) still to try on the current port
+        self.scan_ports = []          # ports still to search
+        self.scan_location = None     # port being searched
+        self.scan_bauds = self.scan_addresses = []
         self.scanning = False
+        # stations found by the last search: location -> {"number", "baud", "address"},
+        # in the order they were found
+        self.found_stations = {}
+        self.seen_real = set()        # optional sensors that have reported a real value
+        self.ok_count_since_connect = 0
         self.baud_verified = False
         self.csv_file = None
         self.csv_writer = None
@@ -360,7 +443,9 @@ class MainWindow(QMainWindow):
         cl = QHBoxLayout(conn)
         self.port_combo = QComboBox()
         self.port_combo.setMinimumWidth(260)
-        refresh = QPushButton("Refresh")
+        self.port_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.port_combo.currentIndexChanged.connect(self._on_port_selected)
+        refresh = self.refresh_btn = QPushButton("Refresh")
         refresh.clicked.connect(self.refresh_ports)
         self.baud_combo = QComboBox()
         for b in BAUD_RATES:
@@ -373,8 +458,10 @@ class MainWindow(QMainWindow):
         self.connect_btn = QPushButton("Connect")
         self.connect_btn.clicked.connect(self.toggle_connection)
         self.scan_btn = QPushButton("Find sensor")
-        self.scan_btn.setToolTip("Tries every baud rate with addresses 1, 0xFF and broadcast.\n"
-                                 "Connect only one sensor to the bus while searching.")
+        self.scan_btn.setToolTip("Searches every USB serial port (and the selected port) at every\n"
+                                 "baud rate with addresses 1, 0xFF and broadcast, then connects\n"
+                                 "to the first weather station found.\n"
+                                 "Connect only one station to each RS485 adapter while searching.")
         self.scan_btn.clicked.connect(self.start_scan)
         for w in (QLabel("Port"), self.port_combo, refresh, QLabel("Baud"), self.baud_combo,
                   QLabel("Address"), self.addr_spin, self.connect_btn, self.scan_btn):
@@ -435,8 +522,10 @@ class MainWindow(QMainWindow):
             self.cards[key] = card
             grid.addWidget(card, i // 5, i % 5)
         lay.addLayout(grid)
-        note = QLabel("Values of sensors your model does not have (noise, PM, light, rain, "
-                      "radiation, compass) stay at 0 or at the bottom of their range.")
+        note = QLabel("Sensors your model does not have keep reporting 0 (noise: 30 dB), so "
+                      "they are greyed out as \"not detected\". Light, rain and radiation "
+                      "also read 0 in darkness or dry weather and turn normal once they "
+                      "measure something. Hover a card for details.")
         note.setStyleSheet("color: palette(mid);")
         note.setWordWrap(True)
         lay.addWidget(note)
@@ -449,7 +538,7 @@ class MainWindow(QMainWindow):
         comm = QGroupBox("Communication (connect only one sensor to the bus)")
         g = QGridLayout(comm)
         self.read_cfg_btn = QPushButton("Read current settings")
-        self.read_cfg_btn.clicked.connect(self.read_settings)
+        self.read_cfg_btn.clicked.connect(lambda: self.read_settings())
         self.cfg_label = QLabel("Address: --   Baud rate: --")
         g.addWidget(self.read_cfg_btn, 0, 0)
         g.addWidget(self.cfg_label, 0, 1, 1, 3)
@@ -545,23 +634,64 @@ class MainWindow(QMainWindow):
 
     # ---------- ports
     def refresh_ports(self):
+        """Fill the port list. Weather stations found by the last search come first,
+        labelled "<port> - Weather Station N"; the other ports follow in natural order."""
+        previous = self.port_combo.currentData()
+        self.port_combo.blockSignals(True)
         self.port_combo.clear()
+        infos = {info.systemLocation(): info for info in list_serial_ports()}
+        for location, station in self.found_stations.items():
+            info = infos.get(location)
+            if info is None:
+                continue                            # adapter unplugged since the search
+            self.port_combo.addItem(
+                f"{port_display_name(info)} - Weather Station {station['number']}", location)
         preferred = -1
-        for info in QSerialPortInfo.availablePorts():
+        for location, info in infos.items():
+            if location in self.found_stations:
+                continue
             desc = info.description() or info.manufacturer() or "serial port"
-            self.port_combo.addItem(f"{info.portName()}  ({desc})", info.systemLocation())
+            self.port_combo.addItem(f"{port_display_name(info)}  ({desc})", location)
             if info.hasVendorIdentifier() and info.vendorIdentifier() in KNOWN_USB_RS485_VIDS \
                     and preferred < 0:
                 preferred = self.port_combo.count() - 1
-        if preferred >= 0:
-            self.port_combo.setCurrentIndex(preferred)
         if self.port_combo.count() == 0:
             self.port_combo.addItem("No serial ports found", None)
+        keep = self.port_combo.findData(previous) if previous else -1
+        if keep >= 0:
+            self.port_combo.setCurrentIndex(keep)
+        elif any(loc in infos for loc in self.found_stations):
+            self.port_combo.setCurrentIndex(0)
+        elif preferred >= 0:
+            self.port_combo.setCurrentIndex(preferred)
+        self.port_combo.blockSignals(False)
+        self._on_port_selected()
 
-    def _open_port(self, baud):
-        location = self.port_combo.currentData()
+    def _port_label(self, location):
+        for info in list_serial_ports():
+            if info.systemLocation() == location:
+                return port_display_name(info)
+        return location
+
+    def _on_port_selected(self, *_):
+        """Choosing a found station also selects the baud rate and address it answered on."""
+        station = self.found_stations.get(self.port_combo.currentData())
+        if station and not self.port.isOpen() and not self.scanning:
+            self.baud_combo.setCurrentText(str(station["baud"]))
+            self.addr_spin.setValue(station["address"])
+
+    def _select_port(self, location):
+        i = self.port_combo.findData(location)
+        if i >= 0:
+            self.port_combo.setCurrentIndex(i)
+        self._on_port_selected()
+
+    def _open_port(self, baud, location=None, quiet=False):
+        location = location or self.port_combo.currentData()
         if not location:
-            QMessageBox.warning(self, "No port", "Plug in the USB RS485 adapter and press Refresh.")
+            if not quiet:
+                QMessageBox.warning(self, "No port",
+                                    "Plug in the USB RS485 adapter and press Refresh.")
             return False
         self.port.setPortName(location)
         self.port.setBaudRate(baud)
@@ -574,10 +704,14 @@ class MainWindow(QMainWindow):
             if sys.platform.startswith("linux"):
                 hint = ("\n\nOn Linux, make sure your user is in the 'dialout' group:\n"
                         "sudo usermod -aG dialout $USER   (then log out and back in)")
-            QMessageBox.critical(self, "Cannot open port",
-                                 f"{location}: {self.port.errorString()}{hint}")
+            if quiet:
+                self.log_msg(f"  Cannot open {location}: {self.port.errorString()}")
+            else:
+                QMessageBox.critical(self, "Cannot open port",
+                                     f"{location}: {self.port.errorString()}{hint}")
             return False
-        self.log_msg(f"Opened {location} at {baud} 8N1")
+        if not quiet:
+            self.log_msg(f"Opened {location} at {baud} 8N1")
         return True
 
     def _set_baud(self, baud):
@@ -591,21 +725,29 @@ class MainWindow(QMainWindow):
             return
         if self._open_port(self.baud_combo.currentData()):
             self.baud_verified = False
+            self._reset_detection()
             self._set_connected(True)
 
     def disconnect_port(self):
         self.poll_timer.stop()
         self.link.abort()
-        self._stop_scan("")
+        if self.scanning:
+            self._end_scan()
         if self.port.isOpen():
             self.port.close()
             self.log_msg("Port closed")
         self._set_connected(False)
 
     def _on_port_error(self, err):
-        if err == QSerialPort.ResourceError:   # adapter unplugged
-            self.log_msg("Serial port lost (adapter unplugged?)")
-            self.disconnect_port()
+        if err != QSerialPort.ResourceError:    # ResourceError = adapter unplugged
+            return
+        if self.scanning:
+            self.log_msg(f"  {self.scan_location} disappeared, skipping it")
+            self.link.abort()
+            QTimer.singleShot(0, self._scan_next_port)
+            return
+        self.log_msg("Serial port lost (adapter unplugged?)")
+        self.disconnect_port()
 
     # ---------- reading
     def toggle_polling(self, on):
@@ -626,54 +768,133 @@ class MainWindow(QMainWindow):
         if not self.link.read(self._addr(), DATA_START, DATA_COUNT, job) and purpose != "poll":
             self._busy_warning()
 
-    # ---------- sensor search (like the vendor's "test baud rate")
+    def _reset_detection(self):
+        """Forget what earlier readings said about fitted sensors (new station/connection)."""
+        self.seen_real.clear()
+        self.ok_count_since_connect = 0
+        for card in self.cards.values():
+            card.reset()
+
+    def _update_detection(self, values):
+        before = {k for k in OPTIONAL_SENSORS if k not in self.seen_real}
+        for key, (looks_idle, why) in OPTIONAL_SENSORS.items():
+            if not looks_idle(values):
+                self.seen_real.add(key)
+            self.cards[key].set_detected(key in self.seen_real, why)
+        missing = [k for k in OPTIONAL_SENSORS if k not in self.seen_real]
+        labels = {key: label for key, label, _u, _t in FIELDS}
+        if self.ok_count_since_connect == 1 and missing:
+            self.log_msg("Not detected (reporting idle values): "
+                         + ", ".join(labels[k] for k in missing))
+        for key in sorted(before - set(missing)):
+            if self.ok_count_since_connect > 1:
+                self.log_msg(f"{labels[key]} is now reporting values, marked as present")
+
+    # ---------- weather station search (like the vendor's "test baud rate", on every port)
+    def _scan_candidates(self):
+        """USB serial ports, plus the selected port even if it is not USB."""
+        selected = self.port_combo.currentData()
+        out = []
+        for info in list_serial_ports():
+            if info.hasVendorIdentifier() or info.systemLocation() == selected:
+                out.append(info.systemLocation())
+        return out
+
     def start_scan(self):
         if self.scanning:                         # second click cancels
-            self._stop_scan("Search cancelled")
+            self.log_msg("Search cancelled")
+            self.disconnect_port()
+            self.refresh_ports()
             return
         self.poll_btn.setChecked(False)
-        if not self.port.isOpen():
-            if not self._open_port(self.baud_combo.currentData()):
-                return
-            self._set_connected(True)
+        if self.port.isOpen():
+            self.disconnect_port()
+        ports = self._scan_candidates()
+        if not ports:
+            QMessageBox.warning(self, "No port", "Plug in the USB RS485 adapter and press Refresh.")
+            return
         self.baud_verified = False
-        self.write_baud_btn.setEnabled(False)
-        addresses = [self._addr()] + [a for a in SCAN_ADDRESSES if a != self._addr()]
+        self.found_stations.clear()
+        addr = self._addr()
+        self.scan_addresses = [addr] + [a for a in SCAN_ADDRESSES if a != addr]
         current = self.baud_combo.currentData()
-        bauds = [current] + [b for b in SCAN_BAUDS if b != current]
-        self.scan_queue = [(b, a) for b in bauds for a in addresses]
+        self.scan_bauds = [current] + [b for b in SCAN_BAUDS if b != current]
+        self.scan_ports = ports
         self.scanning = True
-        self.scan_btn.setText("Stop search")
-        self.log_msg("Searching for the sensor at all baud rates...")
-        self._next_scan()
+        self._set_scanning(True)
+        self.log_msg("Searching for weather stations on "
+                     + ", ".join(self._port_label(p) for p in ports) + "...")
+        self._scan_next_port()
 
-    def _stop_scan(self, message):
+    def _set_scanning(self, on):
+        self.scan_btn.setText("Stop search" if on else "Find sensor")
+        for w in (self.connect_btn, self.port_combo, self.baud_combo, self.addr_spin,
+                  self.refresh_btn):
+            w.setEnabled(not on)
+
+    def _end_scan(self):
         self.scanning = False
         self.scan_queue.clear()
-        self.scan_btn.setText("Find sensor")
-        if message:
-            self.log_msg(message)
+        self.scan_ports = []
+        self.scan_location = None
+        self._set_scanning(False)
+
+    def _scan_next_port(self):
+        if not self.scanning:
+            return
+        self.link.abort()
+        if self.port.isOpen():
+            self.port.close()
+        if not self.scan_ports:
+            self._finish_scan()
+            return
+        location = self.scan_location = self.scan_ports.pop(0)
+        self.log_msg(f"{self._port_label(location)}:")
+        if not self._open_port(self.scan_bauds[0], location, quiet=True):
+            QTimer.singleShot(0, self._scan_next_port)
+            return
+        self.scan_queue = [(b, a) for b in self.scan_bauds for a in self.scan_addresses]
+        self._next_scan()
 
     def _next_scan(self):
         if not self.scanning:
             return
         if not self.scan_queue:
-            self._stop_scan("No sensor found. Check power (10 to 30 V DC), common GND, "
-                            "swap A and B and try again.")
+            self.log_msg("  no weather station")
+            self._scan_next_port()
             return
         if self.link.busy:
             QTimer.singleShot(100, self._next_scan)
             return
         baud, addr = self.scan_queue.pop(0)
         if self.port.baudRate() != baud:
-            self._set_baud(baud)
+            self.port.setBaudRate(baud)
             self.log_msg(f"  {baud} baud")
         self.link.read(addr, DATA_START, 1, {"kind": "scan", "address": addr, "baud": baud},
                        SCAN_TIMEOUT_MS)
 
+    def _finish_scan(self):
+        self._end_scan()
+        self._set_connected(False)
+        self.refresh_ports()                      # found stations move to the top, labelled
+        if not self.found_stations:
+            self.log_msg("No weather station found. Check power (10 to 30 V DC), common GND, "
+                          "swap A and B and try again.")
+            return
+        n = len(self.found_stations)
+        self.log_msg(f"Found {n} weather station{'s' if n > 1 else ''}.")
+        first = next(iter(self.found_stations))
+        self._select_port(first)                  # also sets its baud rate and address
+        if self.port_combo.currentData() != first:
+            return                                # unplugged in the meantime
+        self.log_msg(f"Connecting to Weather Station 1 ({self._port_label(first)})")
+        self.toggle_connection()
+        if self.port.isOpen():
+            self.read_settings(then_read=True)
+
     # ---------- settings
-    def read_settings(self):
-        job = {"kind": "settings", "address": self._addr()}
+    def read_settings(self, then_read=False):
+        job = {"kind": "settings", "address": self._addr(), "then_read": then_read}
         if not self.link.read(self._addr(), REG_ADDRESS, 2, job):
             self._busy_warning()
 
@@ -762,11 +983,14 @@ class MainWindow(QMainWindow):
                 self.log_msg(f"  {job['baud']} baud, address {job['address']}: {err}")
             self._next_scan()
             return
-        self._stop_scan("")
-        if 1 <= addr <= 254:
-            self.addr_spin.setValue(addr)
-        self.log_msg(f"Sensor found: address {addr}, {job['baud']} baud")
-        self.read_settings()
+        # the reply carries the station's real address (we may have asked 0xFF or broadcast)
+        address = addr if 1 <= addr <= 254 else job["address"]
+        number = len(self.found_stations) + 1
+        self.found_stations[self.scan_location] = {
+            "number": number, "baud": job["baud"], "address": address}
+        self.log_msg(f"  Weather Station {number} found: address {address}, {job['baud']} baud")
+        self.scan_queue.clear()
+        self._scan_next_port()
 
     def _on_data(self, job, addr, regs, err):
         if regs is None:
@@ -775,9 +999,11 @@ class MainWindow(QMainWindow):
             self._update_status()
             return
         self.ok_count += 1
+        self.ok_count_since_connect += 1
         values = decode_registers(regs)
         for key, text in format_values(values).items():
             self.cards[key].set_value(text)
+        self._update_detection(values)
         now = datetime.datetime.now()
         self._update_status(f"Last reading {now.strftime('%H:%M:%S')}")
         if job["purpose"] != "poll":
@@ -788,6 +1014,8 @@ class MainWindow(QMainWindow):
             self.csv_file.flush()
 
     def _on_settings(self, job, addr, regs, err):
+        if job.get("then_read"):                  # first reading right after auto-connect
+            QTimer.singleShot(0, lambda: self._read_data("read"))
         if regs is None:
             self.log_msg(f"Reading settings failed: {err}")
             return
@@ -810,6 +1038,7 @@ class MainWindow(QMainWindow):
             self.log_msg(f"Writing the address failed: {err}")
             return
         self.addr_spin.setValue(job["new"])
+        self._remember_station(address=job["new"])
         self.log_msg(f"Address changed to {job['new']}, checking...")
         QTimer.singleShot(300, self.read_settings)
 
@@ -818,8 +1047,16 @@ class MainWindow(QMainWindow):
             self.log_msg(f"Writing the baud rate failed: {err}")
             return
         self._set_baud(job["new"])
+        self._remember_station(baud=job["new"])
         self.log_msg(f"Baud rate changed to {job['new']}, checking...")
         QTimer.singleShot(500, self.read_settings)
+
+    def _remember_station(self, **changes):
+        """Keep a found station's stored address/baud rate in step with writes to it."""
+        station = self.found_stations.get(self.port.portName()) or \
+            self.found_stations.get(self.port_combo.currentData())
+        if station:
+            station.update(changes)
 
     def _on_write_reg(self, job, addr, value, err):
         if value is None:
