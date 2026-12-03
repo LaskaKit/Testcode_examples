@@ -4,12 +4,13 @@
 
 Navrhla společnost **LaskaKit s.r.o.** ([www.laskakit.cz](https://www.laskakit.cz))
 
-Malá desktopová aplikace pro čtení údajů a konfiguraci integrované ultrazvukové meteostanice **Renke RS-FSXCS-N01** (rychlost a směr větru, teplota, vlhkost, tlak a podle modelu také hluk, PM2.5/PM10 nebo CO2, osvětlení, srážky, sluneční záření a kompas) přes **převodník USB na RS485**, například běžné převodníky s čipem CH340. Jde o otevřenou náhradu výrobcova nástroje „485 Parameter Configuration Tool“, který funguje jen ve Windows. Aplikace běží na Linuxu, Windows i macOS a distribuuje se jako jediný přenosný spustitelný soubor, takže není potřeba nic instalovat.
+Malá desktopová aplikace pro čtení údajů a konfiguraci integrované ultrazvukové meteostanice **Renke RS-FSXCS-N01** (rychlost a směr větru, teplota, vlhkost, tlak a podle modelu také hluk, PM2.5/PM10 nebo CO2, osvětlení, srážky, sluneční záření a kompas) přes **převodník USB na RS485**, například běžné převodníky s čipem CH340. Jde o otevřenou náhradu výrobcova nástroje „485 Parameter Configuration Tool“, který funguje jen ve Windows. Aplikace běží na Linuxu, Windows i macOS a pro každý operační systém se distribuuje jako jediný přenosný soubor, takže není potřeba nic instalovat.
 
 ## Funkce
 
 - Automatické rozpoznání převodníků USB na RS485 (CH340, CP2102, FTDI, Prolific)
-- **Find sensor** (Najít senzor): vyzkouší všechny přenosové rychlosti (1200 až 115200) a adresy 1, 0xFF a broadcast, podobně jako tlačítko „test baud rate“ v nástroji výrobce
+- **Find sensor** (Najít senzor): prohledá všechny sériové porty USB při všech přenosových rychlostech (1200 až 115200) s adresami 1, 0xFF a broadcast, podobně jako tlačítko „test baud rate“ v nástroji výrobce. Nalezené stanice se zobrazí na začátku seznamu portů jako „Weather Station 1“, „Weather Station 2“ atd. a aplikace se automaticky připojí k první z nich
+- Senzory, které stanice nemá, jsou zašedlé s označením „not detected“ (nezjištěno)
 - Jednorázové čtení nebo průběžné dotazování v nastaveném intervalu
 - Změna **adresy** Modbus a **přenosové rychlosti**
 - Kalibrace: otočení směru větru o 180°, nulování rychlosti větru, vynulování srážek, citlivost optického srážkoměru
@@ -19,11 +20,13 @@ Malá desktopová aplikace pro čtení údajů a konfiguraci integrované ultraz
 
 ## Ke stažení
 
-| Platforma | Soubor |
-| --- | --- |
-| Linux (x86_64) | `RS-FSXCS-N01_Weather_Station-<verze>-x86_64.AppImage` |
-| Windows (x64) | `RS-FSXCS-N01_Weather_Station-<verze>-windows-x64.exe` |
-| macOS | `RS-FSXCS-N01_Weather_Station-<verze>-macos-<architektura>.zip` |
+Hotové soubory najdete ve složce `PC Program`, vedle této složky se zdrojovým kódem.
+
+| Platforma | Soubor | Požadavky |
+| --- | --- | --- |
+| Linux (x86_64) | `RS-FSXCS-N01_Weather_Station-<verze>-x86_64.AppImage` | glibc 2.28 nebo novější (Fedora 29+, Ubuntu 18.10+, Debian 10+, RHEL 8+), X11 nebo Wayland |
+| Windows (x64) | `RS-FSXCS-N01_Weather_Station-<verze>-windows-x64.exe` | Windows 10 (verze 1809 nebo novější) nebo Windows 11 |
+| macOS | `RS-FSXCS-N01_Weather_Station-<verze>-macos-universal.zip` | macOS 12 Monterey nebo novější, Apple Silicon i Intel |
 
 ### Linux
 
@@ -31,6 +34,8 @@ Malá desktopová aplikace pro čtení údajů a konfiguraci integrované ultraz
 chmod +x RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
 ./RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
 ```
+
+AppImage funguje v prostředích s X11 i s Waylandem. V relaci Wayland běží jako nativní aplikace pro Wayland a v případě potřeby přejde na XWayland. Chcete-li vynutit jedno nebo druhé, spusťte ji s `QT_QPA_PLATFORM=xcb` (X11) nebo `QT_QPA_PLATFORM=wayland`.
 
 Váš uživatel potřebuje přístup k sériovým portům. Na distribucích založených na Fedoře (včetně Ultramarine) a na většině ostatních:
 
@@ -40,15 +45,17 @@ sudo usermod -aG dialout $USER
 
 Poté se odhlaste a znovu přihlaste. Pokud se převodník na vteřinu objeví a pak zmizí, může si ho zabírat služba pro Braillovo písmo `brltty`; pokud Braillský řádek nepoužíváte, pomůže `sudo dnf remove brltty` (nebo obdobný příkaz vaší distribuce).
 
-Pokud AppImage odmítne spustit s chybou FUSE, buď nainstalujte FUSE 2 (`sudo dnf install fuse fuse-libs`), nebo ji spusťte s parametrem `--appimage-extract-and-run`.
+Pokud váš systém AppImage vůbec neumí připojit (například v některých kontejnerech), spusťte ji s parametrem `--appimage-extract-and-run`.
 
 ### Windows
 
-Soubor `.exe` spusťte přímo. Windows obvykle nainstalují ovladač CH340 automaticky přes Windows Update; pokud se převodník ve Správci zařízení neobjeví jako port COM, nainstalujte ovladač CH340 z webu společnosti WCH. SmartScreen může varovat před nepodepsanou aplikací: zvolte „Další informace“ a pak „Přesto spustit“.
+Soubor `.exe` spusťte přímo. První spuštění trvá několik sekund, protože se aplikace nejprve rozbalí. Windows obvykle nainstalují ovladač CH340 automaticky přes Windows Update; pokud se převodník ve Správci zařízení neobjeví jako port COM, nainstalujte ovladač CH340 z webu společnosti WCH. SmartScreen může varovat před nepodepsanou aplikací: zvolte „Další informace“ a pak „Přesto spustit“.
 
 ### macOS
 
-Rozbalte archiv a přesuňte aplikaci do složky Aplikace. macOS 11 a novější obsahují ovladač CH340; převodník se zobrazí jako `cu.wchusbserial...` nebo `cu.usbserial...`. Protože aplikace není podepsaná, při prvním spuštění na ni klikněte pravým tlačítkem a zvolte „Otevřít“, případně použijte:
+Rozbalte archiv a přesuňte aplikaci do složky Aplikace. Stejná aplikace běží nativně na Macích s Apple Silicon i s procesorem Intel. macOS obsahuje ovladač CH340; převodník se zobrazí jako `cu.wchusbserial...` nebo `cu.usbserial...`.
+
+Aplikace není podepsaná společností Apple, proto macOS první spuštění zablokuje. Zkuste ji jednou otevřít, pak přejděte do **Nastavení systému > Soukromí a zabezpečení**, sjeďte dolů a klikněte na **Přesto otevřít**. Případně před prvním spuštěním zadejte v Terminálu:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/RS-FSXCS-N01 Weather Station Tool.app"
@@ -69,14 +76,23 @@ Tovární nastavení: Modbus-RTU, **4800 Bd**, 8N1, adresa **1**.
 
 ## Používání aplikace
 
-1. Připojte převodník, vyberte jeho port (obvykle je vybrán automaticky) a stiskněte **Connect** (Připojit).
-2. Pokud si nejste jisti přenosovou rychlostí nebo adresou, stiskněte **Find sensor** (Najít senzor). Během hledání mějte připojený jen jeden senzor.
-3. Na kartě **Measurements** (Měření) stiskněte **Read once** (Přečíst jednou) nebo **Start polling** (Spustit dotazování). Pomocí **Log to CSV...** (Záznam do CSV) můžete ukládat naměřené hodnoty do souboru.
-4. Na kartě **Settings and calibration** (Nastavení a kalibrace) můžete změnit adresu a přenosovou rychlost a spustit kalibrace.
+1. Připojte převodník (nebo převodníky) a stiskněte **Find sensor** (Najít senzor). Aplikace prohledá všechny sériové porty USB (a vybraný port, pokud nejde o port USB) a připojí se k první nalezené meteostanici s přenosovou rychlostí a adresou, na kterých stanice odpověděla. Během hledání mějte ke každému převodníku RS485 připojenou jen jednu stanici.
+2. Pokud aplikace najde více stanic, přesunou se na začátek seznamu portů jako „Weather Station 1“, „Weather Station 2“ atd., například `/dev/ttyUSB0 - Weather Station 1` (ve Windows `COM3 - Weather Station 1`). Vyberte jinou stanici a stiskněte **Connect** (Připojit); její přenosová rychlost a adresa se vyplní automaticky.
+3. Pokud port, přenosovou rychlost a adresu znáte, můžete hledání vynechat: vyberte port, nastavte hodnoty a stiskněte **Connect** (Připojit).
+4. Na kartě **Measurements** (Měření) stiskněte **Read once** (Přečíst jednou) nebo **Start polling** (Spustit dotazování). Pomocí **Log to CSV...** (Záznam do CSV) můžete ukládat naměřené hodnoty do souboru.
+5. Na kartě **Settings and calibration** (Nastavení a kalibrace) můžete změnit adresu a přenosovou rychlost a spustit kalibrace.
+
+Hledání trvá přibližně 8 sekund pro každý port bez stanice, protože je nutné vyzkoušet všechny přenosové rychlosti. Hledání zrušíte tlačítkem **Stop search** (Zastavit hledání).
 
 Zaškrtnutím **Show raw Modbus frames** (Zobrazit surové rámce Modbus) uvidíte každý požadavek a odpověď v šestnáctkovém tvaru, což pomáhá odhalit problémy se zapojením nebo adresou.
 
-Modely, kterým některé senzory chybí, pro ně vracejí pevné hodnoty (například hluk 30 dB nebo 0). U variant s CO2 obsahují registry PM2.5 a PM10 koncentraci CO2 v ppm.
+### Senzory, které stanice nemá
+
+Stanice nemá žádný registr, ze kterého by šlo zjistit, jaké senzory obsahuje. Senzor, který daný model nemá, místo toho trvale hlásí klidovou hodnotu: 0, u hluku 30 dB. Aplikace kartu senzoru zašedí a označí jako „not detected“ (nezjištěno), dokud mají všechna čtení od připojení tuto klidovou hodnotu. Jakmile poprvé přijde skutečná hodnota, karta se natrvalo vrátí do normálního stavu. Po najetí myší na kartu se zobrazí, proč je zašedlá.
+
+Osvětlení, sluneční záření a srážky mohou mít hodnotu 0 i u stanice, která tyto senzory má: osvětlení a záření ukazují v noci 0 a srážky ukazují 0, dokud nezaprší (nebo po vynulování srážek). Tyto karty proto mohou být zpočátku zašedlé a vrátí se do normálu, jakmile bude světlo nebo zaprší. Vítr se nikdy nezašedí, protože ho mají všechny modely.
+
+U variant s CO2 obsahují registry PM2.5 a PM10 koncentraci CO2 v ppm.
 
 ## Registry
 
@@ -121,36 +137,26 @@ Na systémech založených na Fedoře můžete místo toho použít balíček di
 
 ## Sestavení spustitelných souborů
 
-PyInstaller neumí křížovou kompilaci, takže každý spustitelný soubor je nutné sestavit na jeho vlastním operačním systému.
+Soubory pro vydání se sestavují skripty ve složce [`scripts/`](scripts/README.md). Všechny tři platformy se sestavují na jediném počítači s Linuxem x86_64:
 
-**Linux AppImage** (při prvním spuštění potřebuje `python3`, `curl` a přístup k internetu):
+- **Linux:** přenosný Python s osekaným PySide6, zabalený do AppImage. Záměrně používá grafické knihovny a knihovny C++ systému, takže funguje se současnými grafickými ovladači i na novějších distribucích.
+- **Windows:** PyInstaller spuštěný pod Wine, výsledkem je jediný soběstačný soubor `.exe`.
+- **macOS:** jedna univerzální aplikace `.app` s nativními interprety Pythonu pro Apple Silicon i Intel. K sestavení není potřeba Mac, ale po změnách je vhodné ji vyzkoušet na skutečném Macu.
 
-```bash
-./packaging/build_appimage.sh
-```
+V [`scripts/README.md`](scripts/README.md) (v angličtině) najdete, co je potřeba nejprve stáhnout, která nastavení upravit, a popis testovacích skriptů. Mezi testy je i simulovaná meteostanice pro testování hledání bez hardwaru.
 
-Aby podpora X11 byla soběstačná, mějte na sestavovacím počítači nainstalovanou knihovnu `libxcb-cursor` (Fedora: `xcb-util-cursor`, Debian/Ubuntu: `libxcb-cursor0`); skript ji přibalí.
-
-**Windows a macOS:**
-
-```bash
-pip install -r requirements.txt pyinstaller pillow
-python packaging/build.py
-```
-
-Výsledky najdete ve složce `dist/`.
-
-**Všechny tři najednou:** nahrajte projekt na GitHub. Workflow v `.github/workflows/build.yml` při každém push sestaví všechny platformy a když nahrajete tag, například `v1.0.0`, připojí spustitelné soubory k vydání (release).
+Starší skripty zůstávají ve složce `packaging/` (`build_appimage.sh` pro Linux, `build.py` pro Windows a macOS) spolu s workflow pro GitHub v `.github/workflows/build.yml`. Používají PyInstaller na každém operačním systému zvlášť. Jejich AppImage přibaluje vlastní běhové prostředí C++ a vyžaduje glibc 2.35 nebo novější, proto se doporučují sestavení ze složky `scripts/`.
 
 ## Struktura projektu
 
 ```
 src/weather_station.py          aplikace
-packaging/build_appimage.sh     sestavení AppImage pro Linux
-packaging/build.py              sestavení pro Windows / macOS
+scripts/                        sestavení vydání pro všechny tři platformy a testy (viz scripts/README.md)
+packaging/build_appimage.sh     starší sestavení AppImage pro Linux
+packaging/build.py              starší sestavení pro Windows / macOS
 packaging/weather-station.*     ikona aplikace (zdrojové SVG, PNG) a položka pro plochu (.desktop)
 packaging/laskakit-*.png        logo LaskaKit (dialog O aplikaci) a srdíčko (odznak na ikoně)
-.github/workflows/build.yml     sestavení pro všechny platformy v CI
+.github/workflows/build.yml     starší sestavení pro všechny platformy v CI
 ```
 
 ## Licence
