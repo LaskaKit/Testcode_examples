@@ -1,32 +1,33 @@
 #!/usr/bin/env bash
 # Builds a universal (Apple Silicon + Intel) macOS .app of the weather station tool,
 # without needing a Mac: two portable CPython 3.12 builds (python-build-standalone,
-# both already signed by their builder) share one pruned universal2 PySide6 6.9.3.
+# both already signed by their builder) share one pruned universal2 PySide6 (versions in config.sh).
 # No Mach-O file is modified, so their embedded signatures stay valid.
 set -euo pipefail
-SRC="$1"
-DL=/home/claude/dl
-SCRIPTS=/home/claude/scripts
-OUTDIR=/home/claude/out
-WORK=/home/claude/work/mac-build
+# Usage: build_macos.sh [weather-station-source dir]   (default: the folder above scripts/)
+[ $# -ge 1 ] && export SRC="$1"
+source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+need_inputs "$(pbs_tarball aarch64-apple-darwin)" "$(pbs_tarball x86_64-apple-darwin)" "$DL_DIR/wh-mac"
+# The tools Python is the same CPython version, so it also precompiles the bytecode.
+TOOLS_PY="$(tools_python)"
+WORK="$WORK_DIR/mac-build"
 APPNAME="RS-FSXCS-N01 Weather Station Tool"
-VERSION="$(grep -oP 'APP_VERSION = "\K[^"]+' "$SRC/src/weather_station.py")"
 APP="$WORK/$APPNAME.app"
 C="$APP/Contents"
 R="$C/Resources"
 
-rm -rf "$WORK" && mkdir -p "$C/MacOS" "$R/site-packages" "$R/app/src" "$R/app/packaging" "$OUTDIR"
+rm -rf "$WORK" && mkdir -p "$C/MacOS" "$R/site-packages" "$R/app/src" "$R/app/packaging" "$OUT_DIR"
 
 # 1. Shared universal2 PySide6 (wheels are plain zip files)
-for w in "$DL"/wh-mac/*.whl; do unzip -q -o "$w" -d "$R/site-packages"; done
+for w in "$DL_DIR"/wh-mac/*.whl; do unzip -q -o "$w" -d "$R/site-packages"; done
 rm -rf "$R"/site-packages/*.dist-info/RECORD
-python3 "$SCRIPTS/prune_pyside.py" "$R/site-packages" macos
+"$TOOLS_PY" -I "$SCRIPTS/prune_pyside.py" "$R/site-packages" macos
 
 # 2. One interpreter per architecture
 for A in arm64:aarch64 x86_64:x86_64; do
   arch=${A%%:*}; pbs=${A##*:}
   mkdir -p "$R/python-$arch"
-  tar xzf "$DL/cpython-3.12.16%2B20261124-$pbs-apple-darwin-install_only_stripped.tar.gz" -C "$R/python-$arch" --strip-components=1
+  tar xzf "$(pbs_tarball "$pbs-apple-darwin")" -C "$R/python-$arch" --strip-components=1
   P="$R/python-$arch"
   rm -rf "$P"/bin/{2to3*,idle*,pip*,pydoc*,python3-config,python3.12-config} \
          "$P"/include "$P"/share "$P"/lib/pkgconfig "$P"/lib/tcl* "$P"/lib/tk* "$P"/lib/itcl* "$P"/lib/thread* \
@@ -52,12 +53,11 @@ cp "$SRC/LICENSE" "$R/LICENSE.txt"
 
 # Precompile bytecode with an identical CPython 3.12 (bytecode is platform independent);
 # unchecked-hash .pyc files stay valid whatever happens to file timestamps.
-PYC=/home/claude/work/linux-build/AppDir/usr/python/bin/python3
-"$PYC" -I -m compileall -q -j0 --invalidation-mode unchecked-hash \
+"$TOOLS_PY" -I -m compileall -q -j0 --invalidation-mode unchecked-hash \
     "$R/python-arm64/lib/python3.12" "$R/python-x86_64/lib/python3.12" "$R/site-packages" "$R/app" >/dev/null || true
 
 # 4. Icon
-python3 -I - "$SRC/packaging/weather-station.png" "$R/weather-station.icns" <<'EOF'
+"$TOOLS_PY" -I - "$SRC/packaging/weather-station.png" "$R/weather-station.icns" <<'EOF'
 import sys
 from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGBA")
@@ -111,7 +111,7 @@ EOF
 printf 'APPL????' > "$C/PkgInfo"
 
 # 6. Zip (symlinks preserved with -y; there are none in the wheel frameworks, but be safe)
-OUT="$OUTDIR/RS-FSXCS-N01_Weather_Station-${VERSION}-macos-universal.zip"
+OUT="$OUT_DIR/RS-FSXCS-N01_Weather_Station-${VERSION}-macos-universal.zip"
 rm -f "$OUT"
 (cd "$WORK" && zip -qry -9 "$OUT" "$APPNAME.app")
 du -sh "$APP" "$OUT"

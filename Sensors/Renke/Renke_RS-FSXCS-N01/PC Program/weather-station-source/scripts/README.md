@@ -1,166 +1,176 @@
-# Build scripts: RS-FSXCS-N01 Weather Station Tool portable packages
+# RS-FSXCS-N01 Weather Station Tool
 
-These scripts build the release files for all three platforms on one Linux x86_64
-machine (version 1.1.0 was built on Ubuntu 24.04). Every platform uses the same stack:
-CPython 3.12.16 (python-build-standalone release 20261124) + PySide6 / Qt 6.9.3.
+![LaskaKit](packaging/laskakit-logo.png)
 
-| Script | Output | Minimum OS |
+Designed by **LaskaKit s.r.o.** ([www.laskakit.cz](https://www.laskakit.cz))
+
+A small desktop app that reads and configures the **Renke RS-FSXCS-N01** ultrasonic integrated weather station (wind speed and direction, temperature, humidity, pressure, and depending on the model noise, PM2.5/PM10 or CO2, light, rainfall, solar radiation and compass) over a **USB to RS485 adapter** such as the common CH340-based dongles. It is an open replacement for the vendor's Windows-only "485 Parameter Configuration Tool". It runs on Linux, Windows and macOS and is distributed as a single portable file per operating system, so nothing needs to be installed.
+
+## Features
+
+- Automatic detection of USB to RS485 adapters (CH340, CP2102, FTDI, Prolific)
+- **Find sensor**: searches every USB serial port at every baud rate (1200 to 115200) with addresses 1, 0xFF and broadcast, like the vendor tool's "test baud rate" button. Stations found are listed at the top of the port list as "Weather Station 1", "Weather Station 2" and so on, and the app connects to the first one automatically
+- Sensors the station does not have are greyed out as "not detected"
+- Single reads or continuous polling at a chosen interval
+- Change the Modbus **address** and **baud rate**
+- Calibration: wind direction 180° rotation, wind speed zeroing, rainfall reset, optical rain sensor sensitivity
+- CSV logging with timestamps
+- Optional raw Modbus frame view for troubleshooting wiring
+- Clean handling of an adapter being unplugged
+
+## Downloads
+
+The ready-made files are in the `PC Program` folder, next to this source folder.
+
+| Platform | File | Requirements |
 | --- | --- | --- |
-| `build_linux.sh <src>` | `...-x86_64.AppImage` | x86_64 Linux with glibc 2.28+ (Fedora 29+, Ubuntu 18.10+, Debian 10+, RHEL 8+), X11 or Wayland |
-| `build_windows.sh <src>` | `...-windows-x64.exe` (one file) | Windows 10 1809+ / Windows 11, x64 |
-| `build_macos.sh <src>` | `...-macos-universal.zip` (one .app, Apple Silicon + Intel) | macOS 12 Monterey+ |
+| Linux (x86_64) | `RS-FSXCS-N01_Weather_Station-<version>-x86_64.AppImage` | glibc 2.28 or newer (Fedora 29+, Ubuntu 18.10+, Debian 10+, RHEL 8+), X11 or Wayland |
+| Windows (x64) | `RS-FSXCS-N01_Weather_Station-<version>-windows-x64.exe` | Windows 10 (version 1809 or newer) or Windows 11 |
+| macOS | `RS-FSXCS-N01_Weather_Station-<version>-macos-universal.zip` | macOS 12 Monterey or newer, Apple Silicon or Intel |
 
-`<src>` is the `weather-station-source` folder. The version in the file names is taken
-from `APP_VERSION` in `src/weather_station.py`.
-
-`prune_pyside.py` strips PySide6 down to QtCore, QtGui, QtWidgets and QtSerialPort, the
-platform plugins each OS needs, and the libraries those depend on. It is used by the
-Linux and macOS builds; PyInstaller does the same job for Windows.
-
-## Before you build
-
-### Paths and versions
-
-The scripts still contain the folders of the machine 1.1.0 was built on. Set them
-at the top of each script before running elsewhere:
-
-| Variable | Used in | Meaning |
-| --- | --- | --- |
-| `DL` | linux, macos | downloaded inputs (see below), was `/home/claude/dl` |
-| `SCRIPTS` | linux, macos | this `scripts` folder (for `prune_pyside.py`) |
-| `WORK` | all | scratch folder, deleted and recreated on every build |
-| `OUTDIR` | all | where the finished files are written |
-| `WINEPREFIX`, `PYW` | windows | Wine prefix and the Windows Python inside it (see below) |
-| `PYC` | macos (further down) | the Python inside the Linux build, used to precompile bytecode |
-
-The Python and PySide6 versions are written into the file names and `pip` commands in
-the scripts. Change them there if you upgrade.
-
-**Order:** run `build_linux.sh` before `build_macos.sh`, because the macOS build borrows
-the Linux build's Python to precompile bytecode.
-
-### Host packages (Ubuntu/Debian names)
+### Linux
 
 ```bash
-sudo apt install python3 python3-pip binutils zip unzip imagemagick wine64 wine
-pip install pillow macholib
-# for the tests only:
-sudo apt install xvfb weston xdotool x11-utils
+chmod +x RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
+./RS-FSXCS-N01_Weather_Station-*-x86_64.AppImage
 ```
 
-### Downloads (into `$DL`)
+The AppImage works on both X11 and Wayland desktops. On a Wayland session it runs as a native Wayland app and falls back to XWayland if needed. To force one or the other, start it with `QT_QPA_PLATFORM=xcb` (X11) or `QT_QPA_PLATFORM=wayland`.
+
+Your user needs access to serial ports. On Fedora-based distributions (including Ultramarine) and most others:
 
 ```bash
-cd "$DL"
-
-# Portable Python for each platform
-for t in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin; do
-  curl -fLO "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.12.16%2B20261124-$t-install_only_stripped.tar.gz"
-done
-
-# PySide6 wheels per platform (and PyInstaller for Windows)
-P="--only-binary=:all: --python-version 3.12 --implementation cp"
-pip download $P --platform manylinux_2_28_x86_64  -d wh-linux PySide6-Essentials==6.9.3 PySide6-Addons==6.9.3
-pip download $P --platform macosx_12_0_universal2 -d wh-mac   PySide6-Essentials==6.9.3 PySide6-Addons==6.9.3
-pip download $P --platform win_amd64             -d wh-win   PySide6-Essentials==6.9.3 PySide6-Addons==6.9.3 pyinstaller
-pip download --no-deps -d wh-win pefile pywin32-ctypes      # Windows-only PyInstaller dependencies
-
-# AppImage packer
-curl -fL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-
-# X11 helper libraries from Ubuntu 20.04 (old glibc, for wide compatibility), extracted to focal/x
-mkdir -p focal/etc focal/state/lists/partial focal/cache/archives/partial && cd focal
-echo "deb [trusted=yes] http://archive.ubuntu.com/ubuntu focal main universe" > etc/sources.list
-touch state/status
-O="-o Dir::Etc::sourcelist=$PWD/etc/sources.list -o Dir::Etc::sourceparts=- -o Dir::State=$PWD/state \
-   -o Dir::State::status=$PWD/state/status -o Dir::Cache=$PWD/cache -o APT::Architecture=amd64 \
-   -o APT::Architectures=amd64 -o Dir::Etc::preferencesparts=- -o Dir::Etc::preferences=/dev/null"
-apt-get $O update
-apt-get $O download libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-    libxcb-render-util0 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0
-for d in *.deb; do dpkg-deb -x "$d" x; done
+sudo usermod -aG dialout $USER
 ```
 
-Keep the `%2B` in the Python file names as downloaded; the scripts expect it.
+Then log out and back in. If the adapter appears for a second and then disappears, the `brltty` braille service may be claiming it; `sudo dnf remove brltty` (or the equivalent for your distribution) fixes that if you do not use a braille display.
 
-### One-time Windows setup (Wine)
+If your system cannot mount AppImages at all (for example inside some containers), run it with `--appimage-extract-and-run`.
 
-`build_windows.sh` runs PyInstaller inside a Windows Python under Wine, which has to be
-prepared once:
+### Windows
+
+Run the `.exe` directly. The first start takes a few seconds while it unpacks itself. Windows usually installs the CH340 driver automatically through Windows Update; if the adapter does not show up as a COM port in Device Manager, install the CH340 driver from the WCH website. SmartScreen may warn about an unsigned app: choose "More info" and then "Run anyway".
+
+### macOS
+
+Unzip and move the app to Applications. The same app runs natively on Apple Silicon and Intel Macs. macOS includes a CH340 driver; the adapter shows up as `cu.wchusbserial...` or `cu.usbserial...`.
+
+The app is not signed by Apple, so macOS blocks the first launch. Try to open it once, then go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Alternatively, run this in Terminal before the first launch:
 
 ```bash
-export XDG_RUNTIME_DIR=/run/user/$(id -u) WINEPREFIX=/home/claude/work/wineprefix WINEDEBUG=-all
-mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"   # Wine 9.0 crashes without it
-wineboot -i
-mkdir -p /home/claude/work/win
-tar xzf "$DL/cpython-3.12.16%2B20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz" -C /home/claude/work/win
-wine /home/claude/work/win/python/python.exe -m pip install --no-index --find-links "Z:$DL/wh-win" \
-    PySide6-Essentials==6.9.3 PySide6-Addons==6.9.3 pyinstaller </dev/null | cat
+xattr -dr com.apple.quarantine "/Applications/RS-FSXCS-N01 Weather Station Tool.app"
 ```
 
-Ubuntu's Wine 9.0 aborts with `free(): invalid pointer` if `/run/user/<uid>` does not
-exist; `build_windows.sh` creates it. Windows Python under Wine also fails with
-"invalid handle" errors if run without usable stdin/stdout, hence the `</dev/null | cat`.
+## Wiring
 
-## Building
-
-```bash
-SRC=".../PC Program/weather-station-source"
-./build_linux.sh   "$SRC"
-./build_macos.sh   "$SRC"
-./build_windows.sh "$SRC"
-```
-
-## Testing
-
-| Script | What it does |
+| Sensor wire | Connect to |
 | --- | --- |
-| `test_x11.sh <AppImage> <screenshot.png>` | Starts the AppImage on a virtual X11 display (Xvfb), lists which Qt platform plugin and libraries it loaded, takes a screenshot |
-| `test_wayland.sh <AppImage> <screenshot-dir>` | Same on a headless Weston compositor with no X server, proving native Wayland works |
-| `test/sim_stations.py <path>:<baud>:<address>:<basic\|full> ... <path>:none` | Simulated weather stations on pseudo-terminals, speaking the station's Modbus protocol. A station only answers at its own baud rate, like the real one. `basic` has wind, temperature/humidity and pressure only; `full` has every sensor; `none` is a port with nothing on it |
-| `test/run_app_test.py <src> <outdir> <port>...` | Runs the app against the simulated ports, presses **Find sensor**, then switches to Weather Station 2; saves screenshots and prints the port list, the greyed-out sensors and the log |
-| `test/edge_test.py <src> <port>...` | Checks that a greyed-out sensor turns normal once it reports a value, and that cancelling a search restores the window |
+| Brown | Supply + (10 to 30 V DC) |
+| Black | Supply - **and** adapter GND |
+| Yellow (or green) | Adapter A (sometimes labeled D+ or 485+) |
+| Blue | Adapter B (sometimes labeled D- or 485-) |
 
-Example of a full search test (the Python must have PySide6, for example the one inside
-the Linux build):
+The USB adapter does not power the sensor. If nothing answers, swapping A and B is the most common fix, because manufacturers label them inconsistently.
+
+Factory settings: Modbus-RTU, **4800 baud**, 8N1, address **1**.
+
+## Using the app
+
+1. Plug in the adapter(s) and press **Find sensor**. The app searches every USB serial port (and the selected port, if that is not a USB one) and connects to the first weather station it finds, using the baud rate and address that station answered on. Connect only one station to each RS485 adapter while searching.
+2. If it finds several stations, they move to the top of the port list as "Weather Station 1", "Weather Station 2" and so on, for example `/dev/ttyUSB0 - Weather Station 1` (`COM3 - Weather Station 1` on Windows). Pick another one and press **Connect**; its baud rate and address are filled in for you.
+3. If you already know the port, baud rate and address, you can skip the search: pick the port, set the values and press **Connect**.
+4. On the **Measurements** tab press **Read once** or **Start polling**. Use **Log to CSV...** to record readings to a file.
+5. On the **Settings and calibration** tab you can change the address and baud rate and run the calibrations.
+
+Searching takes about 8 seconds for each port without a station, because every baud rate has to be tried. Press **Stop search** to cancel.
+
+Tick **Show raw Modbus frames** to see every request and reply in hex, which helps diagnose wiring or address problems.
+
+### Sensors that are not fitted
+
+The station has no register that tells which sensors it has. Instead, a sensor the model lacks keeps reporting an idle value: 0, or 30 dB for noise. The app greys out a sensor's card and marks it "not detected" while every reading since connecting has had that idle value, and turns it back to normal for good the first time a real value arrives. Hover over a card to see why it is greyed out.
+
+Illuminance, solar radiation and rainfall can be 0 on a station that does have those sensors: light and radiation read 0 at night, and rainfall reads 0 until it rains (or after a rainfall reset). Those cards may start greyed out and turn normal once there is light or rain. Wind is never greyed out, because every model has it.
+
+The PM2.5 and PM10 registers carry CO2 in ppm on the CO2 variants.
+
+## Registers
+
+From the Renke RS-FSXCS-N01-* user manual V1.8. Holding registers, function 0x03 (0x04 also works for 500 to 515), write with function 0x06.
+
+| Register | Content | Scale |
+| --- | --- | --- |
+| 500 (0x01F4) | Wind speed | m/s × 10 |
+| 501 | Wind force | Beaufort level |
+| 502 | Wind direction, 8 levels | 0 = N, 2 = E ... |
+| 503 | Wind direction | degrees, 0 = N, clockwise |
+| 504 | Humidity | %RH × 10 |
+| 505 | Temperature | °C × 10, signed |
+| 506 | Noise | dB × 10 |
+| 507 | PM2.5 (or CO2) | µg/m³ (ppm) |
+| 508 | PM10 (or CO2) | µg/m³ (ppm) |
+| 509 | Air pressure | kPa × 10 |
+| 510, 511 | Illuminance, high and low word | lux |
+| 512 | Illuminance | hundreds of lux |
+| 513 | Rainfall | mm × 10 |
+| 514 | Electronic compass angle | degrees × 100 |
+| 515 | Total solar radiation | W/m² |
+| 0x6000 | Wind direction offset | 0 = normal, 1 = rotated by 180° |
+| 0x6001 | Wind speed zeroing | write 0xAA, wait 10 s |
+| 0x6002 | Rainfall reset | write 0x5A |
+| 0x6003 | Optical rain sensitivity | default 0x11, lower = more sensitive |
+| 0x07D0 | Device address | 1 to 254 |
+| 0x07D1 | Baud rate code | 0 = 2400, 1 = 4800, 2 = 9600, 3 = 19200, 4 = 38400, 5 = 57600, 6 = 115200, 7 = 1200 |
+
+The address and baud rate registers (0x07D0, 0x07D1) are Renke's common settings registers. They are not listed in the V1.8 manual, so the app reads them first and only enables **Write baud rate** when the code the sensor reports matches the baud rate it is actually talking at.
+
+## Running from source
+
+Requires Python 3.9 or newer.
 
 ```bash
-python3 test/sim_stations.py /tmp/ttyUSB0:9600:3:basic /tmp/ttyUSB1:none /tmp/ttyUSB2:4800:1:full &
-PY=/home/claude/work/linux-build/AppDir/usr/python/bin/python3
-QT_QPA_PLATFORM=offscreen $PY test/run_app_test.py "$SRC" /tmp/apptest /tmp/ttyUSB0 /tmp/ttyUSB1 /tmp/ttyUSB2
+pip install -r requirements.txt
+python3 src/weather_station.py
 ```
 
-Expected: Weather Station 1 on ttyUSB0 (9600 baud, address 3) with noise, PM, light,
-rain, radiation and compass greyed out; Weather Station 2 on ttyUSB2 (4800 baud,
-address 1) with nothing greyed out.
+On Fedora-based systems you can use the distribution package instead: `sudo dnf install python3-pyside6`.
 
-The Windows `.exe` can be smoke-tested with Wine on the Xvfb display. Start it through
-`script -qfc "wine <exe>" /dev/null`, because with stdin redirected to `/dev/null`, Wine
-makes the bootloader fail with "Failed to start embedded python interpreter", which does
-not happen on real Windows. The macOS app cannot be run on Linux and should be tried on
-a real Mac after changes.
+## Building the executables
 
-## Linux design notes
+The release files are built with the scripts in [`scripts/`](scripts/README.md). All three platforms are built on a single Linux x86_64 machine:
 
-- Does **not** bundle glibc, libstdc++, libgcc_s, GL/EGL, libX11/libxcb, Wayland
-  client libs, fontconfig or freetype. These must come from the host so they match
-  its graphics drivers (bundling libstdc++ is a classic cause of AppImage crashes on
-  newer distros).
-- Bundles the xcb-util helpers Qt's X11 plugin needs and many distros lack
-  (libxcb-cursor, -icccm, -image, -keysyms, -render-util, -util), taken from
-  Ubuntu 20.04 so they require nothing newer than glibc 2.17.
-- libxkbcommon + libxkbcommon-x11 must be the same build. The system pair is used
-  when present; a bundled matched pair is used only when the system lacks it.
-- AppRun selects `wayland;xcb` on Wayland sessions (native Wayland, XWayland as
-  fallback) and `xcb` elsewhere. `QT_QPA_PLATFORM` set by the user always wins.
-- Includes the Wayland client-side decoration plugins, so windows get title bars
-  on GNOME too (KDE draws its own).
+- **Linux:** a portable Python with a trimmed-down PySide6, packed into an AppImage. It deliberately uses the system's graphics and C++ libraries, so it keeps working with current graphics drivers on newer distributions.
+- **Windows:** PyInstaller running under Wine, producing one self-contained `.exe`.
+- **macOS:** one universal `.app` containing native Python interpreters for Apple Silicon and Intel. This needs no Mac to build, but should be tried on a real Mac after changes.
 
-## macOS design notes
+To build all three, run this from the `weather-station-source` folder:
 
-- Both interpreters are statically linked and already signed by their builder. They
-  sit in `Contents/MacOS`, so macOS shows the app's own name in the menu bar and Dock.
-- A small launcher script (the bundle's executable) starts the native interpreter for
-  the Mac it runs on. Both share one universal2 PySide6 in `Contents/Resources`.
-- No Mach-O file is modified, so their embedded signatures stay valid. The bundle as a
-  whole is unsigned, which is why users have to allow it once under Privacy & Security.
+```bash
+scripts/build_all.sh
+```
+
+It downloads what it needs on the first run (Wine must be installed for the Windows build) and writes the packages to `build/out/`. [`scripts/README.md`](scripts/README.md) lists the requirements per distribution, how to build only one platform, and the test scripts. Those tests include a simulated weather station for testing the search without hardware.
+
+The older scripts are still in `packaging/` (`build_appimage.sh` for Linux, `build.py` for Windows and macOS) together with the GitHub workflow in `.github/workflows/build.yml`. They use PyInstaller on each operating system separately. Their AppImage bundles its own C++ runtime and needs glibc 2.35 or newer, so the `scripts/` builds are the recommended ones.
+
+## Project layout
+
+```
+src/weather_station.py          the application
+scripts/                        release builds for all three platforms, and tests (see scripts/README.md)
+packaging/build_appimage.sh     older Linux AppImage build
+packaging/build.py              older Windows / macOS build
+packaging/weather-station.*     app icon (SVG source, PNG) and desktop entry
+packaging/laskakit-*.png        LaskaKit logo (About dialog) and heart (icon badge)
+.github/workflows/build.yml     older CI builds for all platforms
+```
+
+## License
+
+Copyright (C) 2026 LaskaKit s.r.o.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE) for the full text.
+
+The LaskaKit name, logo and heart symbol are trademarks of LaskaKit s.r.o. They are not covered by the GPL and may not be used in modified versions in a way that suggests endorsement by LaskaKit s.r.o. Renke and RS-FSXCS-N01 are names of Shandong Renke Control Technology Co., Ltd.; this project is not affiliated with them.
+
+The executables bundle Qt and PySide6, which are licensed under the LGPL v3, and the Python runtime, which is under the PSF license. These are compatible with distributing this program under the GPL v3.

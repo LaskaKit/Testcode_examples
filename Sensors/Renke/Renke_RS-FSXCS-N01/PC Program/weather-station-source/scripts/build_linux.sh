@@ -1,28 +1,29 @@
 #!/usr/bin/env bash
 # Builds a self-contained x86_64 AppImage of the RS-FSXCS-N01 Weather Station Tool.
-# Layout: portable CPython (python-build-standalone) + pruned PySide6 6.9.3 +
+# Layout: portable CPython (python-build-standalone) + pruned PySide6 (versions in config.sh) +
 # X11 helper libs from Ubuntu 20.04. glibc, libstdc++, GL/EGL, libX11/libxcb,
 # Wayland client libs, fontconfig and freetype come from the host system
 # (they are always present on a graphical desktop and must match its drivers).
 set -euo pipefail
 
-SRC="$1"            # weather-station-source directory
-DL=/home/claude/dl
-SCRIPTS=/home/claude/scripts
-OUTDIR=/home/claude/out
-WORK=/home/claude/work/linux-build
+# Usage: build_linux.sh [weather-station-source dir]   (default: the folder above scripts/)
+[ $# -ge 1 ] && export SRC="$1"
+source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+need_inputs "$(pbs_tarball x86_64-unknown-linux-gnu)" "$DL_DIR/wh-linux" "$DL_DIR/appimagetool" \
+            "$DL_DIR/focal/x/usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0"
+TOOLS_PY="$(tools_python)"
+WORK="$WORK_DIR/linux-build"
 APPDIR="$WORK/AppDir"
-VERSION="$(grep -oP 'APP_VERSION = "\K[^"]+' "$SRC/src/weather_station.py")"
 
-rm -rf "$WORK" && mkdir -p "$APPDIR/usr" "$OUTDIR"
+rm -rf "$WORK" && mkdir -p "$APPDIR/usr" "$OUT_DIR"
 
 # 1. Python + PySide6
-tar xzf "$DL"/cpython-3.12.16%2B20261124-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz -C "$APPDIR/usr"
+tar xzf "$(pbs_tarball x86_64-unknown-linux-gnu)" -C "$APPDIR/usr"
 PY="$APPDIR/usr/python/bin/python3"
-"$PY" -m pip install -q --root-user-action=ignore --no-index --find-links "$DL/wh-linux" \
-    PySide6-Essentials==6.9.3 PySide6-Addons==6.9.3
+"$PY" -m pip install -q --disable-pip-version-check --root-user-action=ignore --no-index \
+    --find-links "$DL_DIR/wh-linux" "PySide6-Essentials==$PYSIDE_VERSION" "PySide6-Addons==$PYSIDE_VERSION"
 SITE="$APPDIR/usr/python/lib/python3.12/site-packages"
-python3 "$SCRIPTS/prune_pyside.py" "$SITE" linux
+"$TOOLS_PY" -I "$SCRIPTS/prune_pyside.py" "$SITE" linux
 
 # 2. Trim the interpreter: no pip, tkinter, tests, headers, docs
 P="$APPDIR/usr/python"
@@ -37,13 +38,13 @@ find "$P" -name __pycache__ -prune -exec rm -rf {} +
 find "$P/lib/python3.12" -depth -type d \( -name test -o -name tests \) -exec rm -rf {} +
 
 # 3. X11 helper libraries Qt's xcb plugin needs and many distros lack (built for old glibc)
-cp -a "$DL"/focal/x/usr/lib/x86_64-linux-gnu/lib{xcb-cursor,xcb-icccm,xcb-image,xcb-keysyms,xcb-render-util,xcb-util}.so.* \
+cp -a "$DL_DIR"/focal/x/usr/lib/x86_64-linux-gnu/lib{xcb-cursor,xcb-icccm,xcb-image,xcb-keysyms,xcb-render-util,xcb-util}.so.* \
       "$SITE/PySide6/Qt/lib/"
 # libxkbcommon-x11 reaches into libxkbcommon's internals, so the two must always be
 # the same build. The system pair is used when present (any Qt or KDE desktop has it);
 # this matched pair is only put on the library path by AppRun when it is missing.
 mkdir -p "$APPDIR/usr/fallback-libs"
-cp -a "$DL"/focal/x/usr/lib/x86_64-linux-gnu/lib{xkbcommon,xkbcommon-x11}.so.* "$APPDIR/usr/fallback-libs/"
+cp -a "$DL_DIR"/focal/x/usr/lib/x86_64-linux-gnu/lib{xkbcommon,xkbcommon-x11}.so.* "$APPDIR/usr/fallback-libs/"
 rm -f "$APPDIR"/usr/fallback-libs/*.so   # dev symlinks only
 
 # 4. The application (keeps the repo's src/ + packaging/ layout so resource_path() works)
@@ -106,9 +107,12 @@ EOF
 chmod +x "$APPDIR/AppRun"
 
 # 6. Pack
-OUT="$OUTDIR/RS-FSXCS-N01_Weather_Station-${VERSION}-x86_64.AppImage"
-cp "$DL/appimagetool" "$WORK/appimagetool" && chmod +x "$WORK/appimagetool"
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$WORK/appimagetool" --no-appstream --comp zstd "$APPDIR" "$OUT" >"$WORK/appimagetool.log" 2>&1 \
+OUT="$OUT_DIR/RS-FSXCS-N01_Weather_Station-${VERSION}-x86_64.AppImage"
+# Unpack appimagetool into the work folder and run it from there: needs no FUSE, and
+# avoids APPIMAGE_EXTRACT_AND_RUN's shared /tmp folder (which breaks between users).
+cp "$DL_DIR/appimagetool" "$WORK/appimagetool.AppImage" && chmod +x "$WORK/appimagetool.AppImage"
+(cd "$WORK" && ./appimagetool.AppImage --appimage-extract >/dev/null && mv squashfs-root appimagetool)
+ARCH=x86_64 "$WORK/appimagetool/AppRun" --no-appstream --comp zstd "$APPDIR" "$OUT" >"$WORK/appimagetool.log" 2>&1 \
   || { cat "$WORK/appimagetool.log"; exit 1; }
 du -sh "$APPDIR" "$OUT"
 echo "==> $OUT"

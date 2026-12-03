@@ -8,7 +8,8 @@ search to finish, saves screenshots and prints the port list and log.
 import os
 import sys
 
-SRC, OUT, PORTS = sys.argv[1], sys.argv[2], sys.argv[3:]
+SRC, OUT = sys.argv[1], sys.argv[2]
+PORTS = [os.path.abspath(p) for p in sys.argv[3:]]
 sys.path.insert(0, os.path.join(SRC, "src"))
 import weather_station as ws                          # noqa: E402
 from PySide6.QtCore import QTimer                      # noqa: E402

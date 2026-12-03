@@ -1,5 +1,6 @@
 import os, sys
-SRC, PORTS = sys.argv[1], sys.argv[2:]
+SRC = sys.argv[1]
+PORTS = [os.path.abspath(p) for p in sys.argv[2:]]
 sys.path.insert(0, os.path.join(SRC, "src"))
 import weather_station as ws
 from PySide6.QtCore import QTimer

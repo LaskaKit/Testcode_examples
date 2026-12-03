@@ -7,7 +7,9 @@ only answers when the app has set the line to the station's baud rate (on Linux,
 tcgetattr on a pty master returns the slave's settings) and when addressed with its
 own address or 0xFF, like the real device.
 
-    sim_stations.py /tmp/ttyUSB0:9600:3:basic /tmp/ttyUSB1:none /tmp/ttyUSB2:4800:1:full
+    sim_stations.py sim/ttyUSB0:9600:3:basic sim/ttyUSB1:none sim/ttyUSB2:4800:1:full
+
+Relative paths are fine; folders are created as needed.
 """
 import os
 import select
@@ -59,6 +61,8 @@ def data_registers(model, t):
 class Station:
     def __init__(self, path, spec):
         parts = spec.split(":")
+        path = os.path.abspath(path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         self.path = path
         self.silent = parts[0] == "none"
         if not self.silent:
