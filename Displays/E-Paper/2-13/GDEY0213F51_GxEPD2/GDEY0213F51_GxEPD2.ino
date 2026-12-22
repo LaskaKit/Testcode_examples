@@ -23,8 +23,8 @@
 
 #define SLEEP_SEC 15         // Measurement interval (seconds)
 
-#define ESPink_V2     //for version v2.6 and earlier
-//#define ESPink_V3     //for version v3.0 and above
+//#define ESPink_V2     //for version v2.6 and earlier
+#define ESPink_V3     //for version v3.0 and above
 
 #ifdef ESPink_V2
   //MOSI/SDI    23
@@ -41,7 +41,7 @@
   #define CS2   35 // For GDEM1085T51 Only
   #define DC    48 
   #define RST   45  
-  #define BUSY  36 
+  #define BUSY  38 
   #define POWER 47
 #endif
 
